@@ -1,0 +1,7 @@
+<resources>
+    <color name="night">#FF04060D</color>
+    <style name="Theme.Keeper" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:windowSplashScreenBackground">@color/night</item>
+    </style>
+</resources>

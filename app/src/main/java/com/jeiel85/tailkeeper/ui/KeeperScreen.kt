@@ -1,0 +1,187 @@
+package com.jeiel85.tailkeeper.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jeiel85.tailkeeper.Status
+import com.jeiel85.tailkeeper.Store
+import com.jeiel85.tailkeeper.Words
+import com.jeiel85.tailkeeper.core.Diary
+import com.jeiel85.tailkeeper.core.Face
+import com.jeiel85.tailkeeper.core.Turn
+import com.jeiel85.tailkeeper.service.KeeperService
+import kotlinx.coroutines.delay
+
+internal val Ink = Color(0xFFFFF6E9)
+internal val Faint = Ink.copy(alpha = 0.66f)
+internal val Lamp = Color(0xFFFFB45C)
+internal val Dark = Color(0xFF07080D)
+private val Unlit = Color(0xFF7A2A20)
+
+internal enum class Pane { HOME, LOG, SETUP }
+
+@Composable
+fun KeeperScreen(store: Store) {
+  val status by store.status.collectAsStateWithLifecycle()
+  val turns by store.turns.collectAsStateWithLifecycle()
+  var pane by rememberSaveable { mutableStateOf(if (store.watching) Pane.HOME else Pane.SETUP) }
+  val steps = rememberSteps(store)
+  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      now = System.currentTimeMillis()
+      delay(1_000)
+    }
+  }
+  BackHandler(pane != Pane.HOME && store.watching) { pane = Pane.HOME }
+
+  Box(Modifier.fillMaxSize().background(Dark)) {
+    TunnelView(status.face, flowing = pane == Pane.HOME, Modifier.fillMaxSize())
+    AnimatedVisibility(pane == Pane.HOME, enter = fadeIn(tween(250)), exit = fadeOut(tween(150))) {
+      Home(status, store.peers, turns, now, unfinished = steps.count { !it.done }, open = { pane = it })
+    }
+    AnimatedVisibility(pane != Pane.HOME, enter = fadeIn(tween(250)), exit = fadeOut(tween(150))) {
+      Crossfade(pane, label = "pane") {
+        when (it) {
+          Pane.LOG -> LogPane(store) { pane = Pane.HOME }
+          Pane.SETUP -> SetupPane(store, status, steps) { pane = Pane.HOME }
+          Pane.HOME -> Spacer(Modifier.fillMaxSize())
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun Home(status: Status, peers: Map<String, String>, turns: List<Turn>, now: Long, unfinished: Int, open: (Pane) -> Unit) {
+  val context = LocalContext.current
+  val shade = Brush.verticalGradient(0f to Dark.copy(alpha = 0.72f), 0.18f to Dark.copy(alpha = 0.42f), 0.34f to Color.Transparent, 0.62f to Color.Transparent, 1f to Dark.copy(alpha = 0.72f))
+  Column(Modifier.fillMaxSize().background(shade).safeDrawingPadding().padding(horizontal = 28.dp)) {
+    Spacer(Modifier.height(36.dp))
+    Text(
+      Words.title(status.face),
+      Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+      style = TextStyle(Ink, 46.sp, FontWeight.Bold, letterSpacing = (-0.03).em, lineHeight = 52.sp),
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(Words.detail(status, peers, now), style = TextStyle(Ink.copy(alpha = 0.86f), 17.sp, FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 24.sp))
+    Spacer(Modifier.weight(1f))
+    Column(Modifier.widthIn(max = 560.dp)) {
+      if (unfinished > 0) {
+        Text(
+          "설정 ${unfinished}개 남음",
+          Modifier.clip(CircleShape).clickable(role = Role.Button) { open(Pane.SETUP) }.heightIn(min = 48.dp).padding(vertical = 12.dp),
+          style = TextStyle(Lamp, 16.sp, FontWeight.SemiBold),
+        )
+        Spacer(Modifier.height(8.dp))
+      }
+      DayOfLamps(turns, now)
+      Spacer(Modifier.height(28.dp))
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val resting = status.face == null || status.face == Face.PAUSED
+        Text(
+          if (resting) "지금 켜기" else "1시간 끄기",
+          Modifier.clip(CircleShape).background(Lamp).clickable(role = Role.Button) {
+            KeeperService.start(context, if (resting) KeeperService.RESUME else KeeperService.REST)
+          }.padding(horizontal = 26.dp, vertical = 15.dp),
+          style = TextStyle(Dark, 17.sp, FontWeight.Bold),
+        )
+        Spacer(Modifier.weight(1f))
+        TextButton("기록") { open(Pane.LOG) }
+        TextButton("설정") { open(Pane.SETUP) }
+      }
+    }
+    Spacer(Modifier.height(24.dp))
+  }
+}
+
+@Composable
+internal fun TextButton(label: String, onClick: () -> Unit) = Text(
+  label,
+  Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+  style = TextStyle(Ink, 17.sp, FontWeight.SemiBold),
+)
+
+/** 지난 하루를 30분에 하나씩, 조명 48개로 보여 준다. */
+@Composable
+private fun DayOfLamps(turns: List<Turn>, now: Long) {
+  val minute = now / 60_000
+  val lamps = remember(turns, minute) { Diary.lamps(turns, now) }
+  val share = remember(turns, minute) { Diary.share(turns, now - 86_400_000L, now) }
+  val percent = share?.let { if (it > 0.999f) "100%" else "%.1f%%".format(it * 100) }
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+    Text("지난 24시간", style = TextStyle(Faint, 14.sp))
+    Spacer(Modifier.weight(1f))
+    if (percent != null) Text("$percent 연결", style = TextStyle(Ink, 14.sp, FontWeight.SemiBold, fontFeatureSettings = "tnum"))
+  }
+  Spacer(Modifier.height(12.dp))
+  Canvas(
+    Modifier.fillMaxWidth().height(26.dp).semantics {
+      contentDescription = if (percent == null) "지난 24시간 기록 없음" else "지난 24시간 중 $percent 연결"
+    },
+  ) {
+    val step = size.width / lamps.size
+    val w = step * 0.46f
+    lamps.forEachIndexed { i, lit ->
+      val x = i * step + (step - w) / 2
+      val radius = CornerRadius(w / 2)
+      if (lit == null) {
+        drawRoundRect(Ink.copy(alpha = 0.16f), Offset(x, size.height / 2 - w / 2), Size(w, w), radius)
+      } else {
+        val color = lerp(Unlit, Lamp, lit)
+        drawRoundRect(color.copy(alpha = 0.20f * lit), Offset(x - w * 0.5f, 0f), Size(w * 2, size.height), CornerRadius(w))
+        drawRoundRect(color, Offset(x, size.height * 0.14f), Size(w, size.height * 0.72f), radius)
+      }
+    }
+  }
+}
