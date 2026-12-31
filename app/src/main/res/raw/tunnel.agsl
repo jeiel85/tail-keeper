@@ -20,6 +20,9 @@ const float2 VP = float2(474.0, 895.0);
 const float WALL = 1204.0;   // 소실점에서 벽까지
 const float MIRROR = 800.0;  // 소실점에서 바닥에 비친 조명까지
 const float ROAD = 330.0;    // 소실점에서 바닥까지
+const float TALL = 800.0;    // 가로 화면에 세로로 담는 폭
+const float2 AIM = float2(0.69, 0.55);  // 가로 화면에서 소실점이 놓이는 자리
+const float EDGE = 60.0;     // 그림 가장자리에서 흐려지는 폭
 const float4 CAR = float4(354.0, 816.0, 594.0, 996.0);  // 앞차 그림이 놓이는 자리
 
 float hash(float2 p) {
@@ -56,17 +59,26 @@ float lamps(float z) {
 
 float inside(float2 p) {
   float2 e = min(p, PLATE - p);
-  return smoothstep(-2.0, 60.0, min(e.x, e.y));
+  return smoothstep(-2.0, EDGE, min(e.x, e.y));
+}
+
+// 소실점에서 d만큼 떨어진 자리가 그림 밖이면 그림 안으로 들어올 때까지 몇 배 당겨야 하는지. 그림 안이면 1
+float beyond(float2 d, float edge) {
+  float2 room = float2(VP.x, d.y < 0.0 ? VP.y : PLATE.y - VP.y) - edge;
+  return max(1.0, max(abs(d.x) / room.x, abs(d.y) / room.y));
 }
 
 // 벽을 앞으로 흘린다. 조명 간격만큼 떨어진 두 겹을 번갈아 비춰 끝없이 이어진다.
 // 움직이는 만큼 번지게 세 번 비추고, 점마다 자리를 조금씩 흩어 계단이 보이지 않게 한다.
+// 그림보다 넓은 화면에서 바깥쪽은 더 먼 벽으로 채운다. 벽은 깊이에 따라 되풀이되므로 이어진다.
 float4 wall(float2 d, float z, float lit, float grain) {
   float3 sum = float3(0.0);
   float all = 0.0001;
+  float far = z * (beyond(d, EDGE) - 1.0);
   for (int i = 0; i < 2; i++) {
-    float off = fract((uGo + float(i) + 1.0) * 0.5) * 2.0 - 1.0;
-    float w = 1.0 - abs(off);
+    float turn = fract((uGo + float(i) + 1.0 - far) * 0.5) * 2.0 - 1.0;
+    float off = far + turn;
+    float w = 1.0 - abs(turn);
     for (int s = 0; s < 3; s++) {
       float to = z + off + (float(s) - 1.0 + grain) * 0.045 * uSpeed;
       float2 p = VP + d * z / max(to, 0.2);
@@ -81,9 +93,12 @@ float4 wall(float2 d, float z, float lit, float grain) {
 }
 
 half4 main(float2 xy) {
-  float k = max(uSize.x / PLATE.x, uSize.y / PLATE.y);
+  // 세로 화면은 그림으로 가득 채운다. 가로 화면은 앞차를 오른쪽에 두고 왼쪽을 글자리로 비운다.
+  bool wide = uSize.x > uSize.y;
+  float k = wide ? uSize.y / TALL : max(uSize.x / PLATE.x, uSize.y / PLATE.y);
+  float2 aim = wide ? VP - (AIM - 0.5) * uSize / k : PLATE * 0.5;
   float2 sway = float2(sin(uClock * 0.7), sin(uClock * 1.1 + 1.0)) * float2(1.6, 1.0) * uSpeed;
-  float2 p = (xy - uSize * 0.5) / k + PLATE * 0.5 + sway;
+  float2 p = (xy - uSize * 0.5) / k + aim + sway;
   float2 d = p - VP;
   float r = max(length(d), 1.0);
   float ground = smoothstep(0.24, 0.30, d.y / max(abs(d.x), 1.0));
@@ -104,10 +119,11 @@ half4 main(float2 xy) {
     wet = float2(n * 3.6, n * 7.0) * smoothstep(10.0, 200.0, d.y) * paint;
     float zm = MIRROR / dy;
     float lit = lamps(zm);
-    float3 c = uDark.eval(p + wet).rgb;
+    float2 q = VP + d / beyond(d, 4.0) + wet;
+    float3 c = uDark.eval(q).rgb;
     if (lit > 0.003) {
       float pass = 1.0 + 0.34 * uSpeed * cos(6.2832 * (zm + uGo)) * smoothstep(9.0, 3.0, zm);
-      c = mix(c, uLit.eval(p + wet).rgb * pass, lit);
+      c = mix(c, uLit.eval(q).rgb * pass, lit);
     }
     col = mix(col, c, ground);
   }

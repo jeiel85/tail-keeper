@@ -4,6 +4,9 @@ enum class Tunnel { UP, OFF, OTHER_VPN }
 
 enum class Peer { REPLIED, SILENT, NOT_ASKED }
 
+/** 이 앱이 Tailscale을 켤 수 있는 형편인지. CLOSED는 설치돼 있지만 밖에서 켜는 입구가 없는 버전이다. */
+enum class Reach { OPEN, NOT_INSTALLED, CLOSED }
+
 /** 화면과 알림에 보일 상태. 이름은 기록 파일에 남으므로 바꾸지 않는다. */
 enum class Face { CONNECTED, QUIET, DOWN, RECOVERING, NEEDS_YOU, OFFLINE, OTHER_VPN, PAUSED }
 

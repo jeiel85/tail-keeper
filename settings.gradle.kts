@@ -22,4 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "tail-keeper"
 
-include(":app")
+include(":app", ":standin")

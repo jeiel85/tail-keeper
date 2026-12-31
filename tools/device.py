@@ -1,0 +1,233 @@
+"""에뮬레이터에 릴리스 APK와 Tailscale 대역(standin)을 깔고, 상태마다 앱이 제대로 움직이는지 본다. CI에서 돌린다.
+쓰는 법: python tools/device.py <APK 폴더> <화면을 담을 폴더> revive|quiet|stuck
+진짜 Tailscale이 깔린 기기에서는 시작하지 않는다."""
+import pathlib, re, subprocess, sys, time
+
+APKS, OUT, PART = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+APP, TS = "com.jeiel85.tailkeeper", "com.tailscale.ipn"
+START = time.time()
+
+
+def adb(*args, check=True):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=120)
+    text = r.stdout.decode("utf8", "replace")
+    if check and r.returncode:
+        raise SystemExit(f"adb {' '.join(args)} 실패: {text} {r.stderr.decode('utf8', 'replace')}")
+    return text
+
+
+def sh(command, check=True):
+    return adb("shell", command, check=check)
+
+
+def say(text):
+    print(f"{time.time() - START:6.1f}s  {text}", flush=True)
+
+
+def notice():
+    """상주 알림의 제목과 글. 앱 화면과 같은 말을 쓴다."""
+    for record in sh("dumpsys notification --noredact").split("NotificationRecord(")[1:]:
+        if f"pkg={APP} " in record and " id=1 " in record:
+            found = dict(re.findall(r"android\.(title|text)=String \((.*)\)", record))
+            return found.get("title", ""), found.get("text", "")
+    return "", ""
+
+
+def wait(title, seconds, text=""):
+    began = time.time()
+    while time.time() - began < seconds:
+        now = notice()
+        if now[0] == title and text in now[1]:
+            say(f"{title} · {now[1]}  ({time.time() - began:.1f}초 만에)")
+            return
+        time.sleep(0.5)
+    shot("fail")
+    raise SystemExit(f"{seconds}초 안에 '{title} {text}'이(가) 되지 않음. 지금: {notice()}")
+
+
+def shot(name):
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    (OUT / f"{name}.png").write_bytes(png)
+
+
+def screen():
+    for _ in range(8):
+        if "dumped to" in sh("uiautomator dump /sdcard/ui.xml", check=False):
+            return sh("cat /sdcard/ui.xml")
+        time.sleep(1)
+    raise SystemExit("화면을 읽지 못함")
+
+
+def tap(text):
+    for _ in range(10):
+        m = re.search(rf'text="{re.escape(text)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            return
+        time.sleep(1)
+    shot("fail")
+    raise SystemExit(f"'{text}'을(를) 찾지 못함")
+
+
+def mode(name=""):
+    sh(f"am broadcast -n {TS}/.IPNReceiver -a MODE --es mode '{name}'")
+
+
+def tailscale(action):
+    sh(f"am broadcast -n {TS}/.IPNReceiver -a {TS}.{action}_VPN")
+
+
+def open_app():
+    sh(f"am start -W -n {APP}/.ui.MainActivity")
+
+
+def turn(sideways):
+    sh(f"settings put system accelerometer_rotation 0; settings put system user_rotation {int(sideways)}")
+    time.sleep(5)
+
+
+def frames(seconds):
+    sh(f"dumpsys gfxinfo {APP} reset")
+    time.sleep(seconds)
+    return int(re.search(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {APP}")).group(1))
+
+
+def set_up():
+    OUT.mkdir(parents=True, exist_ok=True)
+    seen = sh(f"dumpsys package {TS} | grep versionName", check=False)
+    if seen.strip() and "standin" not in seen:
+        raise SystemExit("진짜 Tailscale이 깔린 기기다. 여기서는 시험하지 않는다.")
+    adb("install", "-r", str(APKS / "standin.apk"))
+    adb("install", "-r", str(APKS / "app.apk"))
+    sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; appops set {APP} SYSTEM_ALERT_WINDOW allow; "
+       f"appops set {TS} ACTIVATE_VPN allow; dumpsys deviceidle whitelist +{APP}; dumpsys deviceidle whitelist +{TS}; "
+       "svc power stayon true; wm size 720x1560; wm density 300; input keyevent 82")
+    turn(sideways=False)
+
+
+def begin():
+    open_app()
+    tap("Tailscale 지켜보기")
+
+
+def revive():
+    begin()
+    wait("연결됨", 40)
+    tap("닫기")
+    time.sleep(8)
+    shot("1-connected")
+    turn(sideways=True)
+    shot("2-connected-wide")
+    lively = frames(5)
+    sh("cmd thermalservice override-status 3")
+    time.sleep(12)
+    calm = frames(5)
+    sh("cmd thermalservice reset")
+    say(f"5초 동안 그린 횟수: 평소 {lively}, 뜨거울 때 {calm}")
+    if calm > 12:  # 1초마다 바뀌는 연결 시간만 남아야 한다
+        raise SystemExit("뜨거워도 장면을 계속 그린다")
+    turn(sideways=False)
+
+    say("빠른 설정 타일")
+    tile = f"{APP}/.service.KeeperTile"
+    sh(f"cmd statusbar add-tile {tile}; cmd statusbar expand-settings")
+    time.sleep(4)
+    shot("3-tile")
+    sh(f"cmd statusbar click-tile {tile}")
+    wait("쉬는 중", 20)
+    time.sleep(3)
+    sh(f"cmd statusbar click-tile {tile}")
+    wait("연결됨", 30)
+    sh("cmd statusbar collapse")
+
+    say("브로드캐스트를 못 받는 Tailscale을 뒤에서 깨우기")
+    sh("input keyevent KEYCODE_HOME")
+    mode("deaf")
+    tailscale("DISCONNECT")
+    wait("끊김", 20)
+    wait("다시 켜는 중", 20)
+    wait("연결됨", 40)
+    log = sh("logcat -d -s Standin")
+    if "CONNECT_VPN mode=deaf" not in log.split("DISCONNECT_VPN mode=deaf")[-1]:
+        raise SystemExit("AutomationActivity로 켜진 것이 아니다")
+
+    say("다른 VPN")
+    open_app()
+    mode("other")
+    tailscale("DISCONNECT")
+    tailscale("CONNECT")
+    wait("다른 VPN 사용 중", 20)
+    time.sleep(6)
+    shot("4-other-vpn")
+    mode()
+    tailscale("DISCONNECT")
+    wait("연결됨", 40)
+
+    say("인터넷 없음")
+    sh("svc wifi disable; svc data disable")
+    wait("인터넷 없음", 40)
+    time.sleep(6)
+    shot("5-offline")
+    sh("svc wifi enable; svc data enable")
+    wait("연결됨", 60)
+
+
+def quiet():
+    begin()
+    wait("연결됨", 40)
+    tap("100.101.102.1")
+    wait("연결됨", 30, "100.101.102.1 응답")
+    tap("닫기")
+    mode("silent")
+    wait("다시 켜는 중", 120)
+    wait("응답 없음", 60)
+    time.sleep(6)
+    shot("6-quiet")
+    mode()
+    wait("연결됨", 60, "100.101.102.1 응답")
+
+    say("그림이 깨진 앱")
+    adb("install", "-r", str(APKS / "app-broken-art.apk"))
+    sh("logcat -c")
+    open_app()
+    time.sleep(6)
+    shot("7-broken-art")
+    if "장면을 그리지 않음" not in sh("logcat -d -s TunnelView"):
+        raise SystemExit("그림이 깨지지 않았다. 시험이 잘못됐다")
+    if "지난 24시간" not in screen():
+        raise SystemExit("그림이 없을 때 글과 단추가 보이지 않는다")
+
+
+def stuck():
+    mode("stuck")
+    begin()
+    tap("닫기")
+    wait("끊김", 20)
+    time.sleep(4)
+    shot("8-down")
+    wait("켜지지 않음", 180, "로그인을 확인하세요")
+    time.sleep(3)
+    shot("9-needs-you")
+
+    say("입구가 없어진 Tailscale")
+    adb("root")
+    adb("wait-for-device")
+    sh(f"pm disable {TS}/.IPNReceiver; pm disable {TS}/.AutomationActivity")
+    sh("input keyevent KEYCODE_HOME")
+    open_app()
+    wait("켜지지 않음", 20, "이 앱이 켤 수 없습니다")
+    time.sleep(3)
+    shot("10-closed")
+    adb("uninstall", TS)
+    sh("input keyevent KEYCODE_HOME")
+    open_app()
+    wait("켜지지 않음", 20, "없거나 사용 중지")
+
+
+set_up()
+{"revive": revive, "quiet": quiet, "stuck": stuck}[PART]()
+crash = adb("logcat", "-d", "-b", "crash")
+if APP in crash:
+    raise SystemExit(crash)
+say("모두 통과")
