@@ -1,4 +1,6 @@
-# 테일 지킴이
+# 테일라이트
+
+![후미등을 따라 달리는 밤 터널](store/feature.png)
 
 안드로이드 폰에 상주하면서 Tailscale이 꺼지거나 통신이 안 되면 다시 켜는 앱. 루트·ADB·PC·시즈쿠가 필요 없다.
 주로 쓰는 기기는 갤럭시 S24다. Tailscale Inc.와 관계없는 개인 앱이다.
@@ -29,7 +31,7 @@
 - `core`: 판단. 안드로이드를 모르므로 기기 없이 시험한다. `Judge`(무엇을 할지), `Tailnet`(주소 구분), `Diary`(하루 기록 계산)
 - `net`: 바깥과 닿는 곳. `NetWatch`(망 상태), `Peers`(핑·이름), `Tailscale`(연결·해제 신호)
 - `service`: 상주. `KeeperService`(살피고 `Judge`의 결정을 실행), `Notices`, `KeeperTile`, `StartReceiver`
-- `ui`: 화면. `TunnelView`가 `res/raw/tunnel.agsl` 셰이더로 상태를 그린다
+- `ui`: 화면. `TunnelView`가 같은 자리에서 그린 터널 그림(켜짐·정전·앞차·후미등 빛)을 `res/raw/tunnel.agsl` 셰이더로 섞고 흘려 상태를 보여 준다
 - `Store`: 설정·기록 저장과 지금 상태
 
 ## Tailscale을 켜는 두 가지 방법
@@ -46,11 +48,13 @@
 .\gradlew :app:testGithubDebugUnitTest :app:assembleGithubRelease :app:bundlePlayRelease
 ```
 
-셰이더는 기기 없이 볼 수 있다.
+장면은 기기 없이 볼 수 있다. 상태마다 한 칸이고, 적지 않은 값은 ‘연결됨’과 같다.
 
 ```powershell
-python tools\tunnel_preview.py 나올파일.png
+python tools\preview.py 나올파일.png 405x878 uGo=0 uWave=5,uLead=0
 ```
+
+장면 그림의 원본은 `art/plates`에 있다. 고친 뒤 `python tools\plates.py`를 돌리면 앱이 쓰는 그림 네 장이 다시 나온다.
 
 내보내는 곳마다 빌드와 키가 다르다. 기능은 같다.
 

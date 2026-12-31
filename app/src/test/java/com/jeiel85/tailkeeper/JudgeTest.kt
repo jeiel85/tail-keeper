@@ -56,7 +56,7 @@ class JudgeTest {
     assertNull(see(Tunnel.UP).note)
   }
 
-  @Test fun `스스로 돌아온 것은 지킴이가 켰다고 하지 않는다`() {
+  @Test fun `스스로 돌아온 것은 이 앱이 켰다고 하지 않는다`() {
     see(Tunnel.OFF)
     now += 2_000
     assertEquals(Note.Recovered(2_000, byKeeper = false), see(Tunnel.UP).note)

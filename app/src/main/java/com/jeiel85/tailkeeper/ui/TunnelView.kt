@@ -1,10 +1,16 @@
 package com.jeiel85.tailkeeper.ui
 
 import android.animation.ValueAnimator
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
@@ -14,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -27,57 +34,87 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import com.jeiel85.tailkeeper.R
 import com.jeiel85.tailkeeper.core.Face
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.min
 
-/** 상태 하나가 터널에서 어떻게 보이는지 */
-private data class Scene(val wave: Float, val power: Float, val sparse: Float, val alarm: Float, val speed: Float)
+/** 상태 하나가 터널에서 어떻게 보이는지. [lead]는 앞차가 얼마나 가까운지(0이면 없음), [speed]는 1초에 지나는 조명 수 */
+private data class Scene(val wave: Float, val power: Float, val sparse: Float, val lead: Float, val alarm: Float, val speed: Float)
 
-private const val ALL = 60f
+private const val ALL = 100f
 
 private fun sceneOf(face: Face?) = when (face) {
-  null -> Scene(0f, 0f, 0f, 0f, 0f)
-  Face.CONNECTED -> Scene(ALL, 1f, 0f, 0f, 1.5f)
-  Face.QUIET -> Scene(14f, 0.8f, 0f, 0.35f, 0.25f)
-  Face.DOWN, Face.NEEDS_YOU -> Scene(0f, 0f, 0f, 1f, 0f)
-  Face.RECOVERING -> Scene(22f, 1f, 0f, 0.3f, 0f)
-  Face.OFFLINE, Face.OTHER_VPN, Face.PAUSED -> Scene(ALL, 1f, 1f, 0f, 0f)
+  null -> Scene(0f, 0f, 0f, 0f, 0f, 0f)
+  Face.CONNECTED -> Scene(ALL, 1f, 0f, 1f, 0f, 0.9f)
+  Face.QUIET -> Scene(ALL, 0.6f, 0f, 0.35f, 0f, 0.3f)
+  Face.DOWN, Face.NEEDS_YOU -> Scene(0f, 0f, 0f, 0f, 1f, 0f)
+  Face.RECOVERING -> Scene(90f, 1f, 0f, 0f, 0f, 0f)
+  Face.OFFLINE, Face.OTHER_VPN, Face.PAUSED -> Scene(ALL, 0.8f, 1f, 0f, 0f, 0f)
 }
 
 /** 초당 30번만 그린다. 천천히 흐르는 빛이라 더 그려도 차이가 없고 전기만 쓴다. */
 private const val FRAME = 33_000_000L
 
+private fun load(resources: Resources): RuntimeShader {
+  val shader = RuntimeShader(resources.openRawResource(R.raw.tunnel).bufferedReader().use { it.readText() })
+  val options = BitmapFactory.Options().apply {
+    inScaled = false
+    inPreferredConfig = Bitmap.Config.HARDWARE
+  }
+  fun art(name: String, id: Int) = shader.setInputShader(
+    name,
+    BitmapShader(BitmapFactory.decodeResource(resources, id, options), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR },
+  )
+  art("uLit", R.drawable.tunnel_lit)
+  art("uDark", R.drawable.tunnel_dark)
+  art("uCar", R.drawable.tunnel_car)
+  art("uGlow", R.drawable.tunnel_glow)
+  return shader
+}
+
 @Composable
 fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
   val context = LocalContext.current
-  val shader = remember { RuntimeShader(context.resources.openRawResource(R.raw.tunnel).bufferedReader().use { it.readText() }) }
+  val loaded by produceState<RuntimeShader?>(null) { value = withContext(Dispatchers.Default) { load(context.resources) } }
+  val shader = loaded ?: return
   val brush = remember { ShaderBrush(shader) }
   val moving = remember { ValueAnimator.areAnimatorsEnabled() }
   val target = sceneOf(face)
   val wave = remember { Animatable(target.wave) }
   val power = remember { Animatable(target.power) }
   val sparse = remember { Animatable(target.sparse) }
+  val lead = remember { Animatable(target.lead) }
   val alarm = remember { Animatable(target.alarm) }
   val speed = remember { Animatable(target.speed) }
-  val speedNow by rememberUpdatedState(speed)
-  var go by remember { mutableFloatStateOf(11f) }
+  val scene by rememberUpdatedState(target)
+  var go by remember { mutableFloatStateOf(1f) }
   var clock by remember { mutableFloatStateOf(0f) }
   var drawn by remember { mutableLongStateOf(0L) }
 
   LaunchedEffect(face) {
     if (!moving) {
-      wave.snapTo(target.wave); power.snapTo(target.power); sparse.snapTo(target.sparse); alarm.snapTo(target.alarm); speed.snapTo(0f)
+      wave.snapTo(target.wave); power.snapTo(target.power); sparse.snapTo(target.sparse)
+      lead.snapTo(target.lead); alarm.snapTo(target.alarm); speed.snapTo(0f)
       return@LaunchedEffect
     }
     coroutineScope {
       launch { power.animateTo(target.power, tween(500)) }
       launch { sparse.animateTo(target.sparse, tween(900)) }
-      launch { alarm.animateTo(target.alarm, tween(500)) }
+      launch { alarm.animateTo(target.alarm, tween(900)) }
       launch { speed.animateTo(target.speed, tween(2_600, easing = FastOutSlowInEasing)) }
+      launch {
+        // 터널이 다 켜진 뒤에 앞차를 따라잡는다. 멀어질 때는 바로 사라진다.
+        if (target.lead > lead.value) lead.animateTo(target.lead, tween(3_600, delayMillis = 900, easing = LinearOutSlowInEasing))
+        else lead.animateTo(target.lead, tween(900))
+      }
       launch {
         if (face == Face.RECOVERING) {
           wave.snapTo(0f)
-          wave.animateTo(target.wave, infiniteRepeatable(tween(2_800, easing = LinearEasing), RepeatMode.Restart))
+          wave.animateTo(target.wave, infiniteRepeatable(tween(2_800, easing = Farther), RepeatMode.Restart))
         } else {
           // 가까운 조명부터 출구 쪽으로 켜진다.
           wave.animateTo(target.wave, tween(1_800, easing = FastOutSlowInEasing))
@@ -93,7 +130,13 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
         if (frame - last >= FRAME) {
           val dt = ((frame - last) / 1e9f).coerceAtMost(0.1f)
           last = frame
-          go = (go + dt * speedNow.value) % LOOP
+          // 멈출 때는 다음 조명 자리에 맞춰 선다. 두 겹이 정확히 포개져 가장 선명한 자리다.
+          // 세 개에 하나만 켤 때는 켜진 조명이 바로 앞에 오는 자리까지 간다.
+          var stop = ceil(go)
+          while (scene.sparse > 0f && stop % 3f != 1f) stop++
+          val rest = stop - go
+          val step = dt * speed.value
+          go = (go + if (scene.speed == 0f) min(rest, maxOf(step, rest * dt * 1.6f, dt * 0.01f)) else step) % LOOP
           clock = (clock + dt) % CLOCK_LOOP
           drawn = frame
         }
@@ -101,23 +144,27 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
     }
   }
 
-  Canvas(modifier.drawSmall()) {
+  Canvas(modifier.drawAtMost(DETAIL)) {
     // 이 값이 바뀔 때만 다시 그린다.
     drawn
     shader.setFloatUniform("uSize", size.width, size.height)
     shader.setFloatUniform("uGo", go)
+    shader.setFloatUniform("uSpeed", (speed.value / 0.9f).coerceAtMost(1f))
     shader.setFloatUniform("uClock", clock)
     shader.setFloatUniform("uWave", wave.value)
     shader.setFloatUniform("uPower", power.value)
     shader.setFloatUniform("uSparse", sparse.value)
+    shader.setFloatUniform("uLead", lead.value)
+    shader.setFloatUniform("uTail", 1f)
     shader.setFloatUniform("uAlarm", alarm.value)
     drawRect(brush)
   }
 }
 
-/** 작게 그려 화면 크기로 늘린다. 안개 낀 그림이라 차이가 보이지 않고 GPU가 할 일은 3분의 1로 준다. */
-private fun Modifier.drawSmall() = layout { measurable, constraints ->
-  val small = measurable.measure(Constraints.fixed((constraints.maxWidth * DETAIL).toInt(), (constraints.maxHeight * DETAIL).toInt()))
+/** 폭이 [width]픽셀을 넘는 화면에서는 작게 그려 늘린다. 그림보다 촘촘히 그려도 선명해지지 않고 GPU만 더 쓴다. */
+private fun Modifier.drawAtMost(width: Int) = layout { measurable, constraints ->
+  val shrink = min(1f, width / constraints.maxWidth.toFloat())
+  val small = measurable.measure(Constraints.fixed((constraints.maxWidth * shrink).toInt(), (constraints.maxHeight * shrink).toInt()))
   layout(constraints.maxWidth, constraints.maxHeight) {
     small.placeWithLayer(0, 0) {
       transformOrigin = TransformOrigin(0f, 0f)
@@ -128,10 +175,13 @@ private fun Modifier.drawSmall() = layout { measurable, constraints ->
   }
 }
 
-private const val DETAIL = 0.6f
+private const val DETAIL = 1080
 
-/** 조명 간격(2.6)·이음매(1.7)·차선이 모두 맞아떨어지고, 세 개에 하나씩 켜는 순서도 이어지는 거리 */
-private const val LOOP = 2.6f * 3 * 17
+/** 깊이로는 점점 빨라져야 화면에서는 고르게 멀어져 보인다. */
+private val Farther = Easing { (exp(4f * it) - 1f) / (exp(4f) - 1f) }
 
-/** 경광등이 한 바퀴 도는 시간의 배수 */
-private const val CLOCK_LOOP = (2 * Math.PI / 2.6 * 40).toFloat()
+/** 두 겹이 번갈아 비치는 순서(2)와 세 개에 하나씩 켜는 순서(3)가 모두 이어지는 거리 */
+private const val LOOP = 60f
+
+/** 셰이더 안의 흔들림이 모두 처음으로 돌아오는 시간 */
+private const val CLOCK_LOOP = (2 * Math.PI * 10).toFloat()

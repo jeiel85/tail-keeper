@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -62,11 +63,13 @@ import com.jeiel85.tailkeeper.core.Turn
 import com.jeiel85.tailkeeper.service.KeeperService
 import kotlinx.coroutines.delay
 
-internal val Ink = Color(0xFFFFF6E9)
+internal val Ink = Color(0xFFF4EFE8)
 internal val Faint = Ink.copy(alpha = 0.66f)
-internal val Lamp = Color(0xFFFFB45C)
-internal val Dark = Color(0xFF07080D)
-private val Unlit = Color(0xFF7A2A20)
+internal val Lamp = Color(0xFFFFDDB0)
+internal val Dark = Color(0xFF07080B)
+
+/** 끊겨 있던 시간의 꺼진 조명 */
+private val Off = Color(0xFF2B2C31)
 
 internal enum class Pane { HOME, LOG, SETUP }
 
@@ -105,7 +108,7 @@ fun KeeperScreen(store: Store) {
 @Composable
 private fun Home(status: Status, peers: Map<String, String>, turns: List<Turn>, now: Long, unfinished: Int, open: (Pane) -> Unit) {
   val context = LocalContext.current
-  val shade = Brush.verticalGradient(0f to Dark.copy(alpha = 0.72f), 0.18f to Dark.copy(alpha = 0.42f), 0.34f to Color.Transparent, 0.62f to Color.Transparent, 1f to Dark.copy(alpha = 0.72f))
+  val shade = Brush.verticalGradient(0f to Dark.copy(alpha = 0.84f), 0.17f to Dark.copy(alpha = 0.66f), 0.25f to Dark.copy(alpha = 0.26f), 0.38f to Color.Transparent, 0.60f to Color.Transparent, 0.78f to Dark.copy(alpha = 0.69f), 1f to Dark.copy(alpha = 0.93f))
   Column(Modifier.fillMaxSize().background(shade).safeDrawingPadding().padding(horizontal = 28.dp)) {
     Spacer(Modifier.height(36.dp))
     Text(
@@ -114,7 +117,7 @@ private fun Home(status: Status, peers: Map<String, String>, turns: List<Turn>, 
       style = TextStyle(Ink, 46.sp, FontWeight.Bold, letterSpacing = (-0.03).em, lineHeight = 52.sp),
     )
     Spacer(Modifier.height(6.dp))
-    Text(Words.detail(status, peers, now), style = TextStyle(Ink.copy(alpha = 0.86f), 17.sp, FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 24.sp))
+    Text(Words.detail(status, peers, now), style = TextStyle(Ink, 17.sp, FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 24.sp, shadow = Shadow(Dark, blurRadius = 24f)))
     Spacer(Modifier.weight(1f))
     Column(Modifier.widthIn(max = 560.dp)) {
       if (unfinished > 0) {
@@ -131,7 +134,7 @@ private fun Home(status: Status, peers: Map<String, String>, turns: List<Turn>, 
         val resting = status.face == null || status.face == Face.PAUSED
         Text(
           if (resting) "지금 켜기" else "1시간 끄기",
-          Modifier.clip(CircleShape).background(Lamp).clickable(role = Role.Button) {
+          Modifier.clip(CircleShape).background(Ink).clickable(role = Role.Button) {
             KeeperService.start(context, if (resting) KeeperService.RESUME else KeeperService.REST)
           }.padding(horizontal = 26.dp, vertical = 15.dp),
           style = TextStyle(Dark, 17.sp, FontWeight.Bold),
@@ -171,16 +174,22 @@ private fun DayOfLamps(turns: List<Turn>, now: Long) {
     },
   ) {
     val step = size.width / lamps.size
-    val w = step * 0.46f
+    val w = step * 0.62f
+    val tall = 14.dp.toPx()
+    val top = (size.height - tall) / 2
+    val radius = CornerRadius(1.5.dp.toPx())
     lamps.forEachIndexed { i, lit ->
       val x = i * step + (step - w) / 2
-      val radius = CornerRadius(w / 2)
       if (lit == null) {
-        drawRoundRect(Ink.copy(alpha = 0.16f), Offset(x, size.height / 2 - w / 2), Size(w, w), radius)
+        val dot = 2.dp.toPx()
+        drawRoundRect(Ink.copy(alpha = 0.22f), Offset(x + (w - dot) / 2, (size.height - dot) / 2), Size(dot, dot), CornerRadius(dot / 2))
       } else {
-        val color = lerp(Unlit, Lamp, lit)
-        drawRoundRect(color.copy(alpha = 0.20f * lit), Offset(x - w * 0.5f, 0f), Size(w * 2, size.height), CornerRadius(w))
-        drawRoundRect(color, Offset(x, size.height * 0.14f), Size(w, size.height * 0.72f), radius)
+        // 조명 둘레로 번지는 빛
+        for (ring in 3 downTo 1) {
+          val out = ring * 2.dp.toPx()
+          drawRoundRect(Lamp.copy(alpha = 0.05f * lit), Offset(x - out, top - out), Size(w + out * 2, tall + out * 2), CornerRadius(radius.x + out))
+        }
+        drawRoundRect(lerp(Off, Lamp, lit), Offset(x, top), Size(w, tall), radius)
       }
     }
   }

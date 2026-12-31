@@ -61,7 +61,7 @@ private fun PaneTitle(title: String, back: () -> Unit) = Row(Modifier.fillMaxWid
 internal fun LogPane(store: Store, back: () -> Unit) {
   val entries by store.entries.collectAsStateWithLifecycle()
   val days = remember(entries) { entries.asReversed().groupBy { Words.day(it.at) }.toList() }
-  Column(Modifier.fillMaxSize().background(Dark.copy(alpha = 0.84f)).safeDrawingPadding().padding(horizontal = 28.dp)) {
+  Column(Modifier.fillMaxSize().background(Dark.copy(alpha = 0.90f)).safeDrawingPadding().padding(horizontal = 28.dp)) {
     PaneTitle("기록", back)
     if (entries.isEmpty()) Text("끊긴 적이 없습니다", Modifier.padding(top = 12.dp), style = Small)
     LazyColumn(Modifier.widthIn(max = 560.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -86,9 +86,9 @@ internal fun LogPane(store: Store, back: () -> Unit) {
 internal fun SetupPane(store: Store, status: Status, steps: List<Step>, back: () -> Unit) {
   val context = LocalContext.current
   var watching by remember { mutableStateOf(store.watching) }
-  Column(Modifier.fillMaxSize().background(Dark.copy(alpha = 0.84f)).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp)) {
+  Column(Modifier.fillMaxSize().background(Dark.copy(alpha = 0.90f)).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp)) {
     if (watching) PaneTitle("설정", back)
-    else Text("테일 지킴이", Modifier.padding(top = 36.dp, bottom = 8.dp).semantics { heading() }, style = TextStyle(Ink, 34.sp, FontWeight.Bold, letterSpacing = (-0.03).em))
+    else Text("테일라이트", Modifier.padding(top = 36.dp, bottom = 8.dp).semantics { heading() }, style = TextStyle(Ink, 34.sp, FontWeight.Bold, letterSpacing = (-0.03).em))
     Column(Modifier.widthIn(max = 560.dp)) {
       Row(
         Modifier.fillMaxWidth().toggleable(watching, role = Role.Switch) { on ->

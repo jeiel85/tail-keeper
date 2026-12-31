@@ -1,15 +1,26 @@
-// 밤의 터널. 카메라는 원통 안 가운데에 있고 앞(+z)을 본다. 반지름 1, 바닥 높이 FLOOR.
+// 밤의 터널과 앞차. 같은 자리에서 그린 세 그림(조명 켜짐, 정전, 앞차)을 깊이에 따라 섞고 앞으로 흘린다.
+// 길이 단위는 그림의 픽셀, 깊이 단위는 조명 간격이다.
+uniform shader uLit;
+uniform shader uDark;
+uniform shader uCar;    // 앞차. 네 배로 크게 그렸고 투명도를 미리 곱했다
+uniform shader uGlow;   // 앞차의 후미등이 길과 벽에 비친 빛. 가로세로 절반 크기
 uniform float2 uSize;
 uniform float uGo;      // 앞으로 나아간 거리
-uniform float uWave;    // 가까운 쪽부터 이 거리까지 조명이 켜져 있다
+uniform float uSpeed;   // 0이면 멈춤, 1이면 달림
+uniform float uWave;    // 가까운 쪽부터 이 깊이까지 조명이 켜져 있다
 uniform float uPower;   // 조명 밝기
 uniform float uSparse;  // 1이면 세 개에 하나만 켠다
-uniform float uAlarm;   // 경광등 밝기
+uniform float uLead;    // 앞차. 0이면 없고 1이면 바로 앞에 있다
+uniform float uTail;    // 후미등 밝기
+uniform float uAlarm;   // 비상등
 uniform float uClock;
 
-const float GAP = 2.6;
-const float FLOOR = -0.62;
-const float2 LAMP = float2(0.56, 0.78);
+const float2 PLATE = float2(948.0, 1659.0);
+const float2 VP = float2(474.0, 895.0);
+const float WALL = 1204.0;   // 소실점에서 벽까지
+const float MIRROR = 800.0;  // 소실점에서 바닥에 비친 조명까지
+const float ROAD = 330.0;    // 소실점에서 바닥까지
+const float4 CAR = float4(354.0, 816.0, 594.0, 996.0);  // 앞차 그림이 놓이는 자리
 
 float hash(float2 p) {
   p = fract(p * float2(123.34, 456.21));
@@ -17,136 +28,116 @@ float hash(float2 p) {
   return fract(p.x * p.y);
 }
 
-float noise(float2 p) {
+// 세로로 turn칸마다 되풀이된다. 거리와 시간이 처음으로 돌아가도 이어진다.
+float noise(float2 p, float turn) {
   float2 i = floor(p);
   float2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), f.x),
-             mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), f.x), f.y);
+  float a = mod(i.y, turn);
+  float b = mod(i.y + 1.0, turn);
+  return mix(mix(hash(float2(i.x, a)), hash(float2(i.x + 1.0, a)), f.x),
+             mix(hash(float2(i.x, b)), hash(float2(i.x + 1.0, b)), f.x), f.y);
 }
 
-float lampOn(float n, float z) {
-  float on = 1.0 - smoothstep(uWave - 1.5, uWave + 0.5, z);
-  float third = 1.0 - step(0.5, mod(n, 3.0));
-  return on * mix(1.0, third * 0.55, uSparse) * uPower;
+// 멀리서는 켜진 것과 꺼진 것이 섞여 보인다
+float lamp(float n, float z) {
+  float third = mix(1.0 - step(0.5, mod(n, 3.0)), 0.3, smoothstep(4.0, 8.0, z));
+  return mix(1.0, third * 0.8, uSparse);
 }
 
-float segment(float2 p, float2 a, float2 b, float squash) {
-  float2 pa = (p - a) * float2(1.0, squash);
-  float2 ba = (b - a) * float2(1.0, squash);
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-  return length(pa - ba * h);
+// 깊이 z에 닿는 조명
+float lamps(float z) {
+  float at = z + uGo;
+  float n = floor(at);
+  // 멀수록 한 점에 몰려 보이므로 경계도 그만큼 넓게 번지게 한다
+  float near = 1.0 - smoothstep(uWave * 0.45 - 1.0, uWave * 1.5 + 0.6, min(z, 40.0));
+  return near * uPower * mix(lamp(n, z), lamp(n + 1.0, z), smoothstep(0.25, 0.75, at - n));
+}
+
+float inside(float2 p) {
+  float2 e = min(p, PLATE - p);
+  return smoothstep(-2.0, 60.0, min(e.x, e.y));
+}
+
+// 벽을 앞으로 흘린다. 조명 간격만큼 떨어진 두 겹을 번갈아 비춰 끝없이 이어진다.
+// 움직이는 만큼 번지게 세 번 비추고, 점마다 자리를 조금씩 흩어 계단이 보이지 않게 한다.
+float4 wall(float2 d, float z, float lit, float grain) {
+  float3 sum = float3(0.0);
+  float all = 0.0001;
+  for (int i = 0; i < 2; i++) {
+    float off = fract((uGo + float(i) + 1.0) * 0.5) * 2.0 - 1.0;
+    float w = 1.0 - abs(off);
+    for (int s = 0; s < 3; s++) {
+      float to = z + off + (float(s) - 1.0 + grain) * 0.045 * uSpeed;
+      float2 p = VP + d * z / max(to, 0.2);
+      float v = w * inside(p) + 0.0001;
+      float3 c = uDark.eval(p).rgb;
+      if (lit > 0.003) c = mix(c, uLit.eval(p).rgb, lit);
+      sum += c * v;
+      all += v;
+    }
+  }
+  return float4(sum / all, 1.0);
 }
 
 half4 main(float2 xy) {
-  float2 uv = (xy - uSize * float2(0.5, 0.45)) / uSize.x * 1.2;
-  uv.y = -uv.y;
-  float r = length(uv);
-  float tw = 1.0 / max(r, 1e-4);
-  float tf = uv.y < 0.0 ? FLOOR / uv.y : 1e5;
-  bool ground = tf < tw;
-  float t = min(min(tw, tf), 90.0);
-  float3 p = float3(uv * t, t);
-  float3 n = ground ? float3(0.0, 1.0, 0.0) : float3(-normalize(uv), 0.0);
-  float road = p.z + uGo;
+  float k = max(uSize.x / PLATE.x, uSize.y / PLATE.y);
+  float2 sway = float2(sin(uClock * 0.7), sin(uClock * 1.1 + 1.0)) * float2(1.6, 1.0) * uSpeed;
+  float2 p = (xy - uSize * 0.5) / k + PLATE * 0.5 + sway;
+  float2 d = p - VP;
+  float r = max(length(d), 1.0);
+  float ground = smoothstep(0.24, 0.30, d.y / max(abs(d.x), 1.0));
+  float3 col = float3(0.0);
 
-  // 표면
-  float detail = exp(-t * 0.10);
-  float3 base;
-  float gloss = 0.0;
-  if (ground) {
-    float grain = noise(float2(p.x * 26.0, road * 9.0));
-    float puddle = smoothstep(0.42, 0.72, noise(float2(p.x * 2.3 + 7.0, road * 0.42)));
-    base = float3(0.055, 0.058, 0.066) * (0.75 + 0.5 * grain * detail);
-    float lane = smoothstep(0.022, 0.012, abs(p.x)) * step(0.45, fract(road / 2.6));
-    float edge = smoothstep(0.018, 0.010, abs(abs(p.x) - 0.60));
-    base = mix(base, float3(0.62, 0.60, 0.55) * (0.6 + 0.4 * grain), max(lane, edge) * 0.8);
-    gloss = 0.45 + 0.55 * puddle;
-    base *= smoothstep(0.785, 0.66, abs(p.x));
-  } else {
-    float a = atan(abs(uv.x), uv.y);
-    float stain = noise(float2(a * 5.0, road * 0.7)) * 0.6 + noise(float2(a * 17.0, road * 3.0)) * 0.4;
-    base = float3(0.33, 0.315, 0.30) * (0.62 + 0.55 * stain);
-    float ring = abs(fract(road / 1.7) - 0.5) * 1.7;
-    base *= 1.0 - 0.55 * smoothstep(0.045, 0.0, ring) * detail;
-    if (p.y < 0.02) {
-      float2 cell = float2(road * 3.2, p.y * 9.0);
-      float2 g = abs(fract(cell) - 0.5);
-      float grout = smoothstep(0.44, 0.49, max(g.x, g.y));
-      base = float3(0.50, 0.49, 0.46) * (0.86 + 0.18 * hash(floor(cell)));
-      base *= 1.0 - 0.45 * grout * detail;
-      gloss = 0.16;
+  if (ground < 1.0) {
+    float z = WALL / r;
+    col = wall(d, z, lamps(z), hash(xy + fract(uClock * 3.0) * 37.0) - 0.5).rgb;
+  }
+  float2 wet = float2(0.0);
+  if (ground > 0.0) {
+    // 젖은 길. 길의 굴곡이 다가오면서 비친 빛이 흔들린다.
+    float dy = max(d.y, 4.0);
+    float2 at = float2(d.x / dy * 5.0, (ROAD / dy + uGo) * 11.0);
+    float n = noise(at, 660.0) + noise(float2(at.x * 2.7 + 9.0, at.y * 2.0), 1320.0) * 0.5 - 0.75;
+    // 차선은 칠이라 흔들리지 않는다
+    float paint = smoothstep(2.05, 1.7, abs(d.x) / dy);
+    wet = float2(n * 3.6, n * 7.0) * smoothstep(10.0, 200.0, d.y) * paint;
+    float zm = MIRROR / dy;
+    float lit = lamps(zm);
+    float3 c = uDark.eval(p + wet).rgb;
+    if (lit > 0.003) {
+      float pass = 1.0 + 0.34 * uSpeed * cos(6.2832 * (zm + uGo)) * smoothstep(9.0, 3.0, zm);
+      c = mix(c, uLit.eval(p + wet).rgb * pass, lit);
     }
-    base *= 1.0 - 0.7 * smoothstep(0.03, 0.0, abs(p.y - 0.02));
-    base *= smoothstep(FLOOR, FLOOR + 0.13, p.y);
+    col = mix(col, c, ground);
   }
 
-  // 조명이 벽과 바닥을 비춘다
-  float3 amber = float3(1.0, 0.47, 0.13);
-  float3 light = float3(0.010, 0.013, 0.020);
-  float k0 = floor(road / GAP);
-  for (int i = -1; i <= 2; i++) {
-    float k = k0 + float(i);
-    float z = k * GAP - uGo;
-    float on = lampOn(k, z);
-    for (int s = 0; s < 2; s++) {
-      float3 d = float3(s == 0 ? -LAMP.x : LAMP.x, LAMP.y, z) - p;
-      float dd = dot(d, d);
-      float facing = max(dot(n, d) / sqrt(dd), 0.0) * 0.8 + 0.2;
-      light += amber * on * facing * 0.30 / (dd * dd * 0.9 + 0.16);
-    }
+  // 비상등 하나가 멀리서 깜빡인다
+  if (uAlarm > 0.003) {
+    float2 q = d - float2(58.0, -14.0);
+    float beat = 0.45 + 0.55 * smoothstep(0.35, 0.65, noise(float2(4.0, uClock * 3.0239), 190.0));
+    float a = 34.0 / (dot(q, q) + 26.0) + 0.05 * exp(-length(q) / 60.0);
+    float2 m = (d + wet - float2(58.0, 52.0)) * float2(1.0, 0.10);
+    a += step(20.0, d.y) * 9.0 / (dot(m, m) + 60.0);
+    col += float3(1.0, 0.48, 0.12) * a * beat * uAlarm;
   }
-  float3 beacon = float3(0.0, 0.82, 7.5) - p;
-  float sweep = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(uClock * 2.6 + atan(p.x, p.y)), 3.0);
-  light += float3(1.0, 0.07, 0.03) * uAlarm * sweep * 5.0 / (dot(beacon, beacon) + 0.5);
-  float3 col = base * light;
 
-  // 출구에서 들어오는 새벽빛
-  float3 dawn = mix(float3(0.30, 0.42, 0.62), float3(1.0, 0.80, 0.58), uPower * (1.0 - uSparse));
-  col += base * dawn * 0.05 * smoothstep(2.0, 40.0, t);
-
-  // 조명 기구와 번짐, 젖은 바닥에 비친 빛
-  float3 glow = float3(0.0);
-  float first = ceil((uGo + 1.7) / GAP);
-  float side = uv.x < 0.0 ? -1.0 : 1.0;
-  float ripple = ground ? (noise(float2(p.x * 9.0, road * 5.0)) - 0.5) * 0.030 * detail : 0.0;
-  for (int i = 0; i < 12; i++) {
-    float k = first + float(i);
-    float z = k * GAP - uGo;
-    float on = lampOn(k, z);
-    // 코앞까지 온 조명은 화면 위쪽 글자를 가리므로 그 전에 사그라든다.
-    float air = exp(-z * 0.030) * smoothstep(1.7, 2.9, z);
-    float w = 0.030 / z;
-    float2 a = LAMP / (z - 0.55 * smoothstep(0.7, 1.6, z));
-    float2 b = LAMP / (z + 0.55);
-    float2 q = float2(uv.x * side, uv.y);
-    float d = segment(q, a, b, 1.0);
-    float core = smoothstep(w * 1.15, w * 0.55, d);
-    glow += (float3(1.0, 0.83, 0.55) * core * 2.6 + amber * w * w * 1.7 / (d * d + w * w * 1.6) + amber * 0.0035 / (d + 0.035)) * on * air;
-    glow += float3(0.10, 0.10, 0.11) * core * (1.0 - on) * 0.30 * air;
-    if (ground) {
-      float2 ma = float2(LAMP.x, 2.0 * FLOOR - LAMP.y) / z;
-      float m = segment(q + float2(ripple, 0.0), ma, ma, 0.17);
-      float mw = w * 1.5;
-      glow += amber * mw * mw * 2.0 / (m * m + mw * mw) * on * air * gloss;
-    }
+  // 앞차
+  if (uLead > 0.003) {
+    float near = mix(0.16, 1.0, uLead * uLead * (3.0 - 2.0 * uLead));
+    float seen = smoothstep(0.0, 0.35, uLead);
+    float2 hop = float2(0.0, (noise(float2(2.0, uGo * 5.0), 300.0) - 0.5) * 1.6 * uSpeed);
+    float2 q = VP + d / near;
+    float3 glow = uGlow.eval((q + wet / near) * 0.5).rgb;
+    col += glow * uTail * seen * (0.92 + 0.16 * noise(float2(7.0, uClock * 1.9099), 120.0));
+    float2 at = q + hop;
+    float4 car = at.x > CAR.x && at.y > CAR.y && at.x < CAR.z && at.y < CAR.w ? float4(uCar.eval((at - CAR.xy) * 4.0)) : float4(0.0);
+    float red = max(car.r - max(car.g, car.b), 0.0);
+    // 터널이 어두우면 차체도 어둡고 후미등만 남는다
+    car.rgb = (car.rgb - float3(red, 0.0, 0.0)) * mix(0.25, 1.0, uPower) + float3(red, 0.0, 0.0) * uTail;
+    col = col * (1.0 - car.a * seen) + car.rgb * seen;
   }
-  float bd = length((uv - float2(0.0, 0.82) / 7.5) * float2(0.7, 1.0));
-  float blink = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uClock * 2.6), 2.0);
-  glow += float3(1.0, 0.10, 0.05) * uAlarm * blink * (0.0011 / (bd * bd + 0.0004));
-  col += glow;
 
-  // 안개와 출구
-  float haze = 1.0 - exp(-t * 0.026);
-  float lit = uPower * (1.0 - 0.75 * uSparse) * smoothstep(0.0, 40.0, uWave);
-  col = mix(col, amber * 0.10 * lit + dawn * 0.03, haze * 0.75);
-  float mouth = smoothstep(0.024, 0.017, length(uv * float2(1.0, uv.y < 0.0 ? 1.55 : 1.0)));
-  float strength = mix(0.22, 1.0, lit);
-  col += dawn * (mouth * 1.7 + 0.0045 / (r * r + 0.006) * 0.5 + 0.10 * exp(-r * 6.0)) * strength;
-
-  col *= 1.0 - 0.55 * smoothstep(0.45, 1.30, length(uv * float2(1.0, 0.75)));
-  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-  col = pow(clamp(col, 0.0, 1.0), float3(1.0 / 2.0));
-  col += (hash(xy + fract(uClock) * 61.0) - 0.5) / 160.0;
+  col += (hash(xy + fract(uClock) * 61.0) - 0.5) * (0.016 + 0.05 * dot(col, float3(0.33)));
   return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
 }

@@ -47,7 +47,7 @@ internal fun rememberSteps(store: Store): List<Step> {
       Step("알림 허용", "다시 켰거나 켜지지 않을 때 알립니다.", context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
         askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
       },
-      Step("이 앱의 배터리 제한 풀기", "절전이 지킴이를 멈추지 않게 합니다.", power.isIgnoringBatteryOptimizations(context.packageName)) {
+      Step("이 앱의 배터리 제한 풀기", "절전이 이 앱을 멈추지 않게 합니다.", power.isIgnoringBatteryOptimizations(context.packageName)) {
         open(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, self))
       },
       Step("Tailscale의 배터리 제한 풀기", "앱 정보 → 배터리에서 ‘제한 없음’을 고르세요.", !installed || power.isIgnoringBatteryOptimizations(Tailscale.PACKAGE)) {
