@@ -129,8 +129,8 @@ def set_up():
     adb("install", "-r", str(APKS / "app.apk"))
     sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; appops set {APP} SYSTEM_ALERT_WINDOW allow; "
        f"appops set {TS} ACTIVATE_VPN allow; dumpsys deviceidle whitelist +{APP}; dumpsys deviceidle whitelist +{TS}; "
-       # 이 앱이 멈춘 것은 창이 아니라 끝에서 로그로 본다.
-       "settings put global hide_error_dialogs 1; svc power stayon true; wm size 720x1560; wm density 300; input keyevent 82")
+       # 이 앱이 멈춘 것은 창이 아니라 끝에서 로그로 본다. 그래픽카드가 없는 곳이라 화면이 크면 한 장에 1초가 넘게 걸린다.
+       "settings put global hide_error_dialogs 1; svc power stayon true; wm size 540x1170; wm density 225; input keyevent 82")
     turn(sideways=False)
 
 
@@ -240,13 +240,10 @@ def stuck():
     mode("stuck")
     begin()
     tap("닫기")
-    wait("끊김", 20)
-    time.sleep(4)
-    shot("7-down")
     # 에뮬레이터는 망이 가끔 흔들린다. 그때마다 다시 켜 보더라도 끝내 불러야 한다.
     wait("켜지지 않음", 240, "로그인을 확인하세요")
     time.sleep(3)
-    shot("8-needs-you")
+    shot("7-needs-you")
 
     say("입구가 없어진 Tailscale")
     adb("root")
@@ -255,7 +252,7 @@ def stuck():
     reopen()
     wait("켜지지 않음", 20, "이 앱이 켤 수 없습니다")
     time.sleep(3)
-    shot("9-closed")
+    shot("8-closed")
     adb("uninstall", TS)
     reopen()
     wait("켜지지 않음", 20, "없거나 사용 중지")
