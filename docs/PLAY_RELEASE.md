@@ -29,6 +29,9 @@
 
 `play-publish` 스킬로 `app/build/outputs/bundle/playRelease/app-play-release.aab`를 비공개 테스트(`alpha`)에 올린다.
 
+"디버그 기호가 업로드되지 않았다"는 경고는 그대로 둔다. 네이티브 코드는 Compose에 딸려 오는 `libandroidx.graphics.path.so` 하나뿐이고,
+배포한 쪽에서 이미 기호를 벗겨 올릴 것이 없다. 심사를 막지 않는다.
+
 ## 진행 상태 (2027-01-01)
 
 - Play 앱 ID `4973365217047914457`. 비공개 테스트(`alpha`)에 4 (0.2.0)를 제출했다. 국가는 대한민국, 테스터는 `sitdory-tester` 그룹이다.

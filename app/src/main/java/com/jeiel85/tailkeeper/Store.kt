@@ -65,8 +65,10 @@ class Store(context: Context) {
     val saved = rest ?: return 0
     val up = SystemClock.elapsedRealtime()
     val here = saved.on(boot, System.currentTimeMillis(), up)
-    if (here != saved) rest = here
-    return here.left(up)
+    val left = here.left(up)
+    // 끝난 쉬기를 남겨 두면, 재부팅한 뒤 시계가 틀렸을 때 다시 쉬는 것으로 읽힌다.
+    if (left == 0L) endRest() else if (here != saved) rest = here
+    return left
   }
 
   /** 통신이 되는지 물어볼 기기. 주소 → 이름 */

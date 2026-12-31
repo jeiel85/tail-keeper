@@ -1,3 +1,4 @@
-First release.
-Turns Tailscale back on when it drops or stops responding, and keeps watching after a reboot.
-Follow the taillights while connected; the tunnel goes dark when the connection drops.
+In landscape, the car moves to the right and the text and buttons gather on the left.
+Tells you when Tailscale is missing or its version cannot be turned on by this app.
+A one-hour rest stays one hour even if the phone's clock changes.
+The moving scene stops when the phone gets hot.

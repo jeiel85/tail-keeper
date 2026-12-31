@@ -27,10 +27,17 @@ def say(text):
 def notice():
     """상주 알림의 제목과 글. 앱 화면과 같은 말을 쓴다."""
     for record in sh("dumpsys notification --noredact").split("NotificationRecord(")[1:]:
-        if f"pkg={APP} " in record and " id=1 " in record:
-            found = dict(re.findall(r"android\.(title|text)=String \((.*)\)", record))
-            return found.get("title", ""), found.get("text", "")
+        found = dict(re.findall(r"android\.(title|text)=\w+ \((.*)\)", record))
+        # 안드로이드 16은 알림을 저절로 묶으면서 같은 앱 이름의 빈 기록을 앞에 둔다.
+        if f"pkg={APP} " in record and " id=1 " in record and "title" in found:
+            return found["title"], found.get("text", "")
     return "", ""
+
+
+def fail(why):
+    shot("fail")
+    (OUT / "notification.txt").write_text(sh("dumpsys notification --noredact", check=False), encoding="utf8")
+    raise SystemExit(why)
 
 
 def wait(title, seconds, text=""):
@@ -41,8 +48,7 @@ def wait(title, seconds, text=""):
             say(f"{title} · {now[1]}  ({time.time() - began:.1f}초 만에)")
             return
         time.sleep(0.5)
-    shot("fail")
-    raise SystemExit(f"{seconds}초 안에 '{title} {text}'이(가) 되지 않음. 지금: {notice()}")
+    fail(f"{seconds}초 안에 '{title} {text}'이(가) 되지 않음. 지금: {notice()}")
 
 
 def shot(name):
@@ -66,8 +72,7 @@ def tap(text):
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             return
         time.sleep(1)
-    shot("fail")
-    raise SystemExit(f"'{text}'을(를) 찾지 못함")
+    fail(f"'{text}'을(를) 찾지 못함")
 
 
 def mode(name=""):
@@ -80,6 +85,13 @@ def tailscale(action):
 
 def open_app():
     sh(f"am start -W -n {APP}/.ui.MainActivity")
+
+
+def reopen():
+    """앱을 완전히 가렸다가 다시 연다. 앱을 열면 서비스가 바로 다시 살핀다."""
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    open_app()
 
 
 def turn(sideways):
@@ -213,15 +225,13 @@ def stuck():
     say("입구가 없어진 Tailscale")
     adb("root")
     adb("wait-for-device")
-    sh(f"pm disable {TS}/.IPNReceiver; pm disable {TS}/.AutomationActivity")
-    sh("input keyevent KEYCODE_HOME")
-    open_app()
+    say(sh(f"pm disable {TS}/.IPNReceiver; pm disable {TS}/.AutomationActivity").strip())
+    reopen()
     wait("켜지지 않음", 20, "이 앱이 켤 수 없습니다")
     time.sleep(3)
     shot("10-closed")
     adb("uninstall", TS)
-    sh("input keyevent KEYCODE_HOME")
-    open_app()
+    reopen()
     wait("켜지지 않음", 20, "없거나 사용 중지")
 
 
