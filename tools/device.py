@@ -154,13 +154,23 @@ def revive():
 
     say("빠른 설정 타일")
     tile = f"{APP}/.service.KeeperTile"
+
+    def click(title):
+        # 느린 에뮬레이터는 타일을 만드는 데 10초 넘게 걸리고, 그 전에 누른 것은 버린다.
+        for _ in range(4):
+            sh(f"cmd statusbar click-tile {tile}")
+            began = time.time()
+            while time.time() - began < 15:
+                if notice()[0] == title:
+                    return say(f"타일을 눌러 {title}")
+                time.sleep(0.5)
+        fail(f"타일을 눌러도 '{title}'이(가) 되지 않음. 지금: {notice()}")
+
     sh(f"cmd statusbar add-tile {tile}; cmd statusbar expand-settings")
     time.sleep(4)
-    sh(f"cmd statusbar click-tile {tile}")
-    wait("쉬는 중", 20)
+    click("쉬는 중")
     time.sleep(3)
-    sh(f"cmd statusbar click-tile {tile}")
-    wait("연결됨", 30)
+    click("연결됨")
     sh("cmd statusbar collapse")
 
     say("브로드캐스트를 못 받는 Tailscale을 뒤에서 깨우기")
@@ -203,7 +213,7 @@ def quiet():
     tap("닫기")
     mode("silent")
     wait("다시 켜는 중", 120)
-    wait("응답 없음", 60)
+    wait("응답 없음", 90)
     time.sleep(6)
     shot("5-quiet")
     mode()

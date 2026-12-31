@@ -202,6 +202,27 @@ class JudgeTest {
     }
   }
 
+  @Test fun `상대가 꺼져 있으면 잠금을 자주 풀어도 두 번만 껐다 켜고 한 번만 알린다`() {
+    var restarts = 0
+    val notes = mutableListOf<Note>()
+    var unlock = now + 180_000
+    val end = now + 6 * 3_600_000L
+    var v = see(Tunnel.UP, Peer.SILENT)
+    while (now < end) {
+      now = minOf(now + v.checkIn, unlock)
+      if (now == unlock) {
+        memo = Judge.freshStart(memo, now)
+        unlock += 180_000
+      }
+      v = see(Tunnel.UP, Peer.SILENT)
+      if (v.move == Move.Restart) restarts++
+      v.note?.let(notes::add)
+    }
+    assertEquals(Judge.MAX_RESTARTS, restarts)
+    assertEquals(listOf<Note>(Note.PeerLost), notes)
+    assertEquals(Face.QUIET, v.face)
+  }
+
   @Test fun `막 돌아온 터널은 핑을 기다리지 않고 바로 알린 뒤 곧 다시 본다`() {
     see(Tunnel.OFF)
     now += 1_000
