@@ -42,7 +42,7 @@ object Words {
     Happening.REVIVED -> "다시 켰습니다"
     Happening.CAME_BACK -> "저절로 돌아왔습니다"
     Happening.RESTARTED -> "통신이 안 돼 껐다 켰습니다"
-    Happening.GAVE_UP -> "다섯 번 시도했지만 켜지지 않았습니다"
+    Happening.GAVE_UP -> "여러 번 시도했지만 켜지지 않았습니다"
     Happening.PEER_LOST -> "껐다 켜도 기기가 답하지 않습니다"
     Happening.REST -> "1시간 쉬기 시작했습니다"
   }

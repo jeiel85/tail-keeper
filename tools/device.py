@@ -64,12 +64,22 @@ def screen():
     raise SystemExit("화면을 읽지 못함")
 
 
+def press(where, seen):
+    m = re.search(where + r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', seen)
+    if m:
+        x1, y1, x2, y2 = map(int, m.groups())
+        sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    return bool(m)
+
+
 def tap(text):
     for _ in range(10):
-        m = re.search(rf'text="{re.escape(text)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen())
-        if m:
-            x1, y1, x2, y2 = map(int, m.groups())
-            sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+        seen = screen()
+        # 에뮬레이터가 켜지면서 런처가 멈췄다는 창을 띄우기도 한다. '기다리기'를 눌러 치운다.
+        if 'resource-id="android:id/aerr_wait"' in seen:
+            say("시스템 창을 치움: " + ", ".join(re.findall(r'text="([^"]*(?:respond|응답)[^"]*)"', seen)))
+            press('resource-id="android:id/aerr_wait"', seen)
+        elif press(f'text="{re.escape(text)}"', seen):
             return
         time.sleep(1)
     fail(f"'{text}'을(를) 찾지 못함")
@@ -114,7 +124,7 @@ def set_up():
     adb("install", "-r", str(APKS / "app.apk"))
     sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; appops set {APP} SYSTEM_ALERT_WINDOW allow; "
        f"appops set {TS} ACTIVATE_VPN allow; dumpsys deviceidle whitelist +{APP}; dumpsys deviceidle whitelist +{TS}; "
-       # 에뮬레이터의 다른 앱이 멈췄다는 창이 화면을 가리지 않게 한다. 이 앱이 멈춘 것은 끝에서 로그로 본다.
+       # 이 앱이 멈춘 것은 창이 아니라 끝에서 로그로 본다.
        "settings put global hide_error_dialogs 1; svc power stayon true; wm size 720x1560; wm density 300; input keyevent 82")
     turn(sideways=False)
 
@@ -218,7 +228,8 @@ def stuck():
     wait("끊김", 20)
     time.sleep(4)
     shot("7-down")
-    wait("켜지지 않음", 180, "로그인을 확인하세요")
+    # 에뮬레이터는 망이 가끔 흔들린다. 그때마다 다시 켜 보더라도 끝내 불러야 한다.
+    wait("켜지지 않음", 240, "로그인을 확인하세요")
     time.sleep(3)
     shot("8-needs-you")
 

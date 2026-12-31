@@ -16,7 +16,12 @@ data class Reading(val now: Long, val tunnel: Tunnel, val online: Boolean, val p
 /** 다음 판단에 넘겨줄 기억. */
 data class Memo(
   val downSince: Long? = null,
+  /** 다음 시도까지 얼마나 기다릴지 정하는 횟수. 망이 바뀌거나 잠금을 풀면 0으로 돌아간다. */
   val tries: Int = 0,
+  /** 꺼진 뒤로 켜 본 횟수. 다시 켜질 때까지 이어서 센다. */
+  val failed: Int = 0,
+  /** 사용자를 이미 불렀는지 */
+  val asked: Boolean = false,
   val nextTryAt: Long = 0,
   val misses: Int = 0,
   val restarts: Int = 0,
@@ -56,6 +61,9 @@ object Judge {
   const val RECHECK = 20_000L
   const val SETTLE = 1_500L
   const val TRIES_BEFORE_ASKING = 5
+
+  /** 망이 잇달아 바뀌면 다섯 번도 금방 지나간다. 그래도 이만큼은 지켜본 뒤에 부른다. */
+  const val WAIT_BEFORE_ASKING = 120_000L
   const val MISSES_BEFORE_RESTART = 3
   const val MAX_RESTARTS = 2
   const val RESTART_GAP = 10 * 60_000L
@@ -69,7 +77,7 @@ object Judge {
   }
 
   /**
-   * 망이 바뀌거나 잠금을 풀면 기다리던 시간을 접고 새로 시작한다.
+   * 망이 바뀌거나 잠금을 풀면 기다리던 시간을 접고 바로 다시 켜 본다.
    * 상대가 꺼진 것으로 본 뒤라면 그 판단은 답이 올 때까지 남긴다. 망이 바뀔 때마다 멀쩡한 터널을 끊지 않기 위해서다.
    */
   fun freshStart(memo: Memo, now: Long) = memo.copy(
@@ -91,32 +99,35 @@ object Judge {
       val waiting = memo.copy(downSince = memo.downSince ?: r.now, tries = 0, nextTryAt = r.now)
       return Verdict(waiting, Face.OFFLINE, checkIn = ROUTINE)
     }
-    if (memo.downSince == null) {
+    val since = memo.downSince
+    if (since == null) {
       val fresh = memo.copy(downSince = r.now, tries = 0, nextTryAt = r.now + GRACE, misses = 0)
       return Verdict(fresh, Face.DOWN, checkIn = GRACE)
     }
     if (r.now < memo.nextTryAt) {
       val face = when {
-        memo.tries >= TRIES_BEFORE_ASKING -> Face.NEEDS_YOU
-        memo.tries > 0 -> Face.RECOVERING
+        memo.asked -> Face.NEEDS_YOU
+        memo.failed > 0 -> Face.RECOVERING
         else -> Face.DOWN
       }
       return Verdict(memo, face, checkIn = memo.nextTryAt - r.now)
     }
     val wait = BACKOFF[memo.tries.coerceAtMost(BACKOFF.lastIndex)]
-    val after = memo.copy(tries = memo.tries + 1, nextTryAt = r.now + wait)
+    val failed = memo.failed + 1
+    val asked = memo.asked || (failed >= TRIES_BEFORE_ASKING && r.now - since >= WAIT_BEFORE_ASKING)
+    val after = memo.copy(tries = memo.tries + 1, nextTryAt = r.now + wait, failed = failed, asked = asked)
     return Verdict(
       memo = after,
-      face = if (after.tries >= TRIES_BEFORE_ASKING) Face.NEEDS_YOU else Face.RECOVERING,
+      face = if (asked) Face.NEEDS_YOU else Face.RECOVERING,
       move = Move.Connect(wake = memo.tries % 2 == 1),
       checkIn = wait,
-      note = if (after.tries == TRIES_BEFORE_ASKING) Note.GaveUp else null,
+      note = Note.GaveUp.takeIf { asked && !memo.asked },
     )
   }
 
   private fun whenUp(memo: Memo, r: Reading): Verdict {
     val back = memo.downSince?.let { Note.Recovered(r.now - it, byKeeper = memo.tries > 0) }
-    val up = memo.copy(downSince = null, tries = 0, nextTryAt = 0)
+    val up = memo.copy(downSince = null, tries = 0, nextTryAt = 0, failed = 0, asked = false)
     if (!r.online) return Verdict(up.copy(misses = 0), Face.OFFLINE, checkIn = ROUTINE, note = back)
     return when (r.peer) {
       Peer.REPLIED -> Verdict(up.copy(misses = 0, restarts = 0, nextRestartAt = 0), Face.CONNECTED, checkIn = ROUTINE, note = back)
