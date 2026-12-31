@@ -14,12 +14,9 @@
 
 ## 포그라운드 서비스 신고 (`specialUse`)
 
-> The app's only function is to watch the Tailscale VPN tunnel and reconnect it when it drops or stops responding.
-> The user starts and stops it with one switch, and an ongoing notification is shown while it runs.
-> It must keep running because the connection can drop at any moment, including when the app is closed, and a delayed
-> restart would leave the phone disconnected from the user's own devices. The Tailscale app must be installed and signed in
-> for this feature to work, as shown in the video. No other foreground service type covers this:
-> the app is not a VPN itself and does not transfer data.
+콘솔에 낸 글(2027-01-01):
+
+> The app's only function is to watch the Tailscale VPN tunnel and reconnect it when it drops or stops responding. The user starts and stops it with one switch, and an ongoing notification is shown while it runs. The connection can drop at any moment, including when the app is closed, so the service cannot be paused or delayed: the phone would stay disconnected from the user's own devices. The Tailscale app must be installed and signed in. The app is not a VPN and transfers no data.
 
 시연 영상: https://jeiel85.github.io/tail-keeper/foreground-service.mp4
 
@@ -34,6 +31,6 @@
 
 ## 진행 상태 (2027-01-01)
 
-- Play 앱 ID `4973365217047914457`. 앱을 만들고 앱 콘텐츠 신고 11개, 카테고리(도구), 연락처, 서비스 계정 출시 권한까지 저장했다.
-- 방침과 시연 영상은 공개돼 있다(원본은 `jeiel85.github.io` 저장소의 `tail-keeper/`).
-- **아직 안 한 것**: 스토어 글·그림, 국가와 테스터, 번들 업로드, 포그라운드 서비스 신고, 검토 제출. 이름과 디자인을 다시 정하기로 해서 멈췄다.
+- Play 앱 ID `4973365217047914457`. 비공개 테스트(`alpha`)에 4 (0.2.0)를 제출했다. 국가는 대한민국, 테스터는 `sitdory-tester` 그룹이다.
+- 방침과 시연 영상은 `jeiel85.github.io` 저장소의 `tail-keeper/`에 있다. 바꾼 뒤에는 그 저장소에서 `gh workflow run update-portfolio.yml`을 돌려야 공개된다.
+- 정식 출시는 하지 않았다.
