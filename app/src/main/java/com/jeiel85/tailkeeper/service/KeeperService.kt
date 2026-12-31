@@ -23,12 +23,15 @@ import com.jeiel85.tailkeeper.core.Memo
 import com.jeiel85.tailkeeper.core.Move
 import com.jeiel85.tailkeeper.core.Note
 import com.jeiel85.tailkeeper.core.Peer
+import com.jeiel85.tailkeeper.core.Reach
 import com.jeiel85.tailkeeper.core.Reading
+import com.jeiel85.tailkeeper.core.Rest
 import com.jeiel85.tailkeeper.core.Tunnel
 import com.jeiel85.tailkeeper.net.NetWatch
 import com.jeiel85.tailkeeper.net.Peers
 import com.jeiel85.tailkeeper.net.Tailscale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,8 +51,9 @@ class KeeperService : Service() {
   private lateinit var net: NetWatch
   private lateinit var power: PowerManager
 
-  private val unlock = object : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = poke(startOver = true)
+  /** 잠금을 풀었거나, 시계가 바뀌어 화면에 적은 시각을 고쳐야 할 때 */
+  private val nudges = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = poke(startOver = intent.action == Intent.ACTION_USER_PRESENT)
   }
 
   override fun onCreate() {
@@ -60,22 +64,21 @@ class KeeperService : Service() {
     store.resumeDiary(System.currentTimeMillis())
     showOngoing()
     net.start()
-    registerReceiver(unlock, IntentFilter(Intent.ACTION_USER_PRESENT), RECEIVER_NOT_EXPORTED)
+    registerReceiver(nudges, IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_TIME_CHANGED) }, RECEIVER_NOT_EXPORTED)
     scope.launch { patrol() }
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       REST -> {
-        val now = System.currentTimeMillis()
-        store.restUntil = now + REST_LENGTH
-        store.add(Entry(now, Happening.REST, 0))
+        store.beginRest()
+        store.add(Entry(System.currentTimeMillis(), Happening.REST, 0))
         Notices.clearEvent(this)
         Tailscale.disconnect(this)
         poke()
       }
       RESUME -> {
-        store.restUntil = 0
+        store.endRest()
         Tailscale.connect(this, wake = false)
         poke(startOver = true)
       }
@@ -87,7 +90,7 @@ class KeeperService : Service() {
   override fun onDestroy() {
     scope.cancel()
     net.stop()
-    unregisterReceiver(unlock)
+    unregisterReceiver(nudges)
     getSystemService(AlarmManager::class.java).cancel(wakeUp())
     store.saw(System.currentTimeMillis(), null)
     store.status.value = Status()
@@ -122,10 +125,10 @@ class KeeperService : Service() {
   /** 한 번 살피고 할 일을 한 뒤, 다음에 볼 때까지의 시간을 돌려준다. */
   private suspend fun look(): Long {
     val view = net.look()
-    var restLeft = store.restUntil - System.currentTimeMillis()
+    var restLeft = store.restLeft()
     // 쉬는 중에 사용자가 직접 켰으면 쉬기를 끝낸다. 처음 몇 초는 아직 꺼지는 중일 수 있다.
-    if (restLeft in 1..REST_LENGTH - SHORT && view.tunnel == Tunnel.UP) {
-      store.restUntil = 0
+    if (restLeft in 1..Rest.LENGTH - SHORT && view.tunnel == Tunnel.UP) {
+      store.endRest()
       restLeft = 0
     }
     val resting = restLeft > 0
@@ -138,7 +141,7 @@ class KeeperService : Service() {
     val verdict = Judge.next(memo, Reading(now, view.tunnel, view.online, peer), resting)
     memo = verdict.memo
 
-    publish(verdict.face, answer, view)
+    publish(verdict.face, answer, view, restLeft)
     verdict.note?.let { tell(it, peers) }
     when (val move = verdict.move) {
       Move.Rest -> Unit
@@ -161,15 +164,18 @@ class KeeperService : Service() {
     Tailscale.connect(this, wake = false)
   }
 
-  private fun publish(face: Face, answer: Peers.Answer?, view: NetWatch.View) {
+  private fun publish(face: Face, answer: Peers.Answer?, view: NetWatch.View, restLeft: Long) {
     val now = System.currentTimeMillis()
     val before = store.status.value
     // 끊긴 뒤 다시 켜는 동안은 끊긴 때부터 이어서 센다.
     val same = before.face == face || (before.face in BROKEN && face in BROKEN)
-    val status = Status(face, if (same) before.since else now, store.restUntil, answer?.millis, answer?.address, view.peers)
+    // 볼 때마다 몇 ms씩 달라지므로, 시계가 바뀐 것이 아니면 앞서 적은 시각을 그대로 둔다.
+    val restUntil = if (restLeft == 0L) 0 else (now + restLeft).let { if (abs(it - before.restUntil) < 2_000) before.restUntil else it }
+    val reach = if (face == Face.NEEDS_YOU) Tailscale.reach(this) else Reach.OPEN
+    val status = Status(face, if (same) before.since else now, restUntil, answer?.millis, answer?.address, view.peers, reach)
     store.saw(now, face)
     store.status.value = status
-    if (before.face != face || before.answeredBy != status.answeredBy || before.restUntil != status.restUntil) {
+    if (before.face != face || before.answeredBy != status.answeredBy || before.restUntil != status.restUntil || before.reach != status.reach) {
       getSystemService(NotificationManager::class.java).notify(Notices.ONGOING_ID, Notices.ongoing(this, status, store.peers))
       KeeperTile.refresh(this)
     }
@@ -186,7 +192,7 @@ class KeeperService : Service() {
       }
       Note.GaveUp -> {
         store.add(Entry(now, Happening.GAVE_UP, 0))
-        Notices.gaveUp(this)
+        Notices.gaveUp(this, store.status.value)
       }
       Note.PeerLost -> {
         store.add(Entry(now, Happening.PEER_LOST, 0))
@@ -219,7 +225,6 @@ class KeeperService : Service() {
     const val LOOK = "com.jeiel85.tailkeeper.LOOK"
     const val REST = "com.jeiel85.tailkeeper.REST"
     const val RESUME = "com.jeiel85.tailkeeper.RESUME"
-    private const val REST_LENGTH = 3_600_000L
     private const val ASLEEP = 15 * 60_000L
     private const val WATCHED = 10_000L
     private const val SHORT = 30_000L

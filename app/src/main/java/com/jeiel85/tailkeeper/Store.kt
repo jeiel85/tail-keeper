@@ -1,7 +1,11 @@
 package com.jeiel85.tailkeeper
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import com.jeiel85.tailkeeper.core.Face
+import com.jeiel85.tailkeeper.core.Reach
+import com.jeiel85.tailkeeper.core.Rest
 import com.jeiel85.tailkeeper.core.Turn
 import java.io.File
 import java.io.IOException
@@ -17,6 +21,7 @@ data class Status(
   val answeredBy: String? = null,
   /** 터널 경로에서 읽은 내 tailnet 기기 주소 */
   val around: List<String> = emptyList(),
+  val reach: Reach = Reach.OPEN,
 )
 
 enum class Happening { REVIVED, CAME_BACK, RESTARTED, GAVE_UP, PEER_LOST, REST }
@@ -26,6 +31,7 @@ data class Entry(val at: Long, val what: Happening, val length: Long)
 
 /** 설정과 기록을 기기 안에만 둔다. */
 class Store(context: Context) {
+  private val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
   private val prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE)
   private val turnFile = File(context.filesDir, "turns.txt")
   private val entryFile = File(context.filesDir, "entries.txt")
@@ -41,10 +47,29 @@ class Store(context: Context) {
     get() = prefs.getBoolean("watching", false)
     set(value) = prefs.edit().putBoolean("watching", value).apply()
 
-  /** 이 시각(벽시계)까지는 Tailscale이 꺼져 있어도 켜지 않는다. */
-  var restUntil: Long
-    get() = prefs.getLong("restUntil", 0)
-    set(value) = prefs.edit().putLong("restUntil", value).apply()
+  /** 이때까지는 Tailscale이 꺼져 있어도 켜지 않는다. */
+  private var rest: Rest?
+    get() = prefs.getLong("restUntil", 0).takeIf { it > 0 }?.let { Rest(it, prefs.getLong("restUp", 0), prefs.getInt("restBoot", -1)) }
+    set(value) = prefs.edit().putLong("restUntil", value?.wall ?: 0).putLong("restUp", value?.up ?: 0).putInt("restBoot", value?.boot ?: -1).apply()
+
+  fun beginRest() {
+    rest = Rest.begin(boot, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+  }
+
+  fun endRest() {
+    rest = null
+  }
+
+  /** 쉬기가 끝날 때까지 남은 시간(ms). 쉬는 중이 아니면 0 */
+  fun restLeft(): Long {
+    val saved = rest ?: return 0
+    val up = SystemClock.elapsedRealtime()
+    val here = saved.on(boot, System.currentTimeMillis(), up)
+    val left = here.left(up)
+    // 끝난 쉬기를 남겨 두면, 재부팅한 뒤 시계가 틀렸을 때 다시 쉬는 것으로 읽힌다.
+    if (left == 0L) endRest() else if (here != saved) rest = here
+    return left
+  }
 
   /** 통신이 되는지 물어볼 기기. 주소 → 이름 */
   var peers: Map<String, String>

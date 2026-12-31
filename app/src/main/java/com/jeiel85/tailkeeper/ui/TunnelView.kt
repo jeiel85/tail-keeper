@@ -1,12 +1,15 @@
 package com.jeiel85.tailkeeper.ui
 
 import android.animation.ValueAnimator
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.PowerManager
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -16,10 +19,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,21 +64,45 @@ private fun sceneOf(face: Face?) = when (face) {
 /** 초당 30번만 그린다. 천천히 흐르는 빛이라 더 그려도 차이가 없고 전기만 쓴다. */
 private const val FRAME = 33_000_000L
 
-private fun load(resources: Resources): RuntimeShader {
+/** 메모리가 모자라 그림을 열지 못하면 null. 그때는 장면 없이 글과 단추만 보인다. */
+private fun load(resources: Resources): RuntimeShader? = try {
+  read(resources)
+} catch (e: OutOfMemoryError) {
+  Log.e("TunnelView", "메모리가 모자라 장면을 그리지 않음", e)
+  null
+} catch (e: RuntimeException) {
+  Log.e("TunnelView", "그림이나 셰이더를 읽지 못해 장면을 그리지 않음", e)
+  null
+}
+
+private fun read(resources: Resources): RuntimeShader {
   val shader = RuntimeShader(resources.openRawResource(R.raw.tunnel).bufferedReader().use { it.readText() })
   val options = BitmapFactory.Options().apply {
     inScaled = false
     inPreferredConfig = Bitmap.Config.HARDWARE
   }
-  fun art(name: String, id: Int) = shader.setInputShader(
-    name,
-    BitmapShader(BitmapFactory.decodeResource(resources, id, options), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR },
-  )
+  fun art(name: String, id: Int) {
+    val bitmap = checkNotNull(BitmapFactory.decodeResource(resources, id, options)) { "$name 그림을 열지 못함" }
+    shader.setInputShader(name, BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR })
+  }
   art("uLit", R.drawable.tunnel_lit)
   art("uDark", R.drawable.tunnel_dark)
   art("uCar", R.drawable.tunnel_car)
   art("uGlow", R.drawable.tunnel_glow)
   return shader
+}
+
+/** 폰이 뜨거워졌는지. 등록하면 시스템이 지금 상태부터 알려 준다. */
+@Composable
+private fun rememberHot(context: Context): Boolean {
+  var hot by remember { mutableStateOf(false) }
+  DisposableEffect(context) {
+    val power = context.getSystemService(PowerManager::class.java)
+    val listener = PowerManager.OnThermalStatusChangedListener { hot = it >= PowerManager.THERMAL_STATUS_MODERATE }
+    power.addThermalStatusListener(listener)
+    onDispose { power.removeThermalStatusListener(listener) }
+  }
+  return hot
 }
 
 @Composable
@@ -83,7 +112,9 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
   val shader = loaded ?: return
   val brush = remember { ShaderBrush(shader) }
   val moving = remember { ValueAnimator.areAnimatorsEnabled() }
-  val target = sceneOf(face)
+  val hot = rememberHot(context)
+  // 뜨거우면 달리기를 멈추고, 멈춘 장면은 다시 그리지 않는다.
+  val target = sceneOf(face).let { if (hot) it.copy(speed = 0f) else it }
   val wave = remember { Animatable(target.wave) }
   val power = remember { Animatable(target.power) }
   val sparse = remember { Animatable(target.sparse) }
@@ -91,11 +122,12 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
   val alarm = remember { Animatable(target.alarm) }
   val speed = remember { Animatable(target.speed) }
   val scene by rememberUpdatedState(target)
+  val still by rememberUpdatedState(hot)
   var go by remember { mutableFloatStateOf(1f) }
   var clock by remember { mutableFloatStateOf(0f) }
   var drawn by remember { mutableLongStateOf(0L) }
 
-  LaunchedEffect(face) {
+  LaunchedEffect(face, hot) {
     if (!moving) {
       wave.snapTo(target.wave); power.snapTo(target.power); sparse.snapTo(target.sparse)
       lead.snapTo(target.lead); alarm.snapTo(target.alarm); speed.snapTo(0f)
@@ -112,7 +144,8 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
         else lead.animateTo(target.lead, tween(900))
       }
       launch {
-        if (face == Face.RECOVERING) {
+        // 되풀이하는 동안은 계속 다시 그리므로, 뜨거우면 켜진 채로 세워 둔다.
+        if (face == Face.RECOVERING && !hot) {
           wave.snapTo(0f)
           wave.animateTo(target.wave, infiniteRepeatable(tween(2_800, easing = Farther), RepeatMode.Restart))
         } else {
@@ -137,8 +170,12 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
           val rest = stop - go
           val step = dt * speed.value
           go = (go + if (scene.speed == 0f) min(rest, maxOf(step, rest * dt * 1.6f, dt * 0.01f)) else step) % LOOP
-          clock = (clock + dt) % CLOCK_LOOP
-          drawn = frame
+          // 다 멈춘 뒤에는 깜빡이는 비상등만 계속 그린다. 상태가 바뀌면 그 변화가 알아서 다시 그리게 한다.
+          val parked = scene.speed == 0f && rest == 0f
+          if (!parked || (scene.alarm > 0f && !still)) {
+            clock = (clock + dt) % CLOCK_LOOP
+            drawn = frame
+          }
         }
       }
     }
@@ -161,9 +198,9 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
   }
 }
 
-/** 폭이 [width]픽셀을 넘는 화면에서는 작게 그려 늘린다. 그림보다 촘촘히 그려도 선명해지지 않고 GPU만 더 쓴다. */
-private fun Modifier.drawAtMost(width: Int) = layout { measurable, constraints ->
-  val shrink = min(1f, width / constraints.maxWidth.toFloat())
+/** 짧은 변이 [side]픽셀을 넘는 화면에서는 작게 그려 늘린다. 그림보다 촘촘히 그려도 선명해지지 않고 GPU만 더 쓴다. */
+private fun Modifier.drawAtMost(side: Int) = layout { measurable, constraints ->
+  val shrink = min(1f, side / min(constraints.maxWidth, constraints.maxHeight).toFloat())
   val small = measurable.measure(Constraints.fixed((constraints.maxWidth * shrink).toInt(), (constraints.maxHeight * shrink).toInt()))
   layout(constraints.maxWidth, constraints.maxHeight) {
     small.placeWithLayer(0, 0) {

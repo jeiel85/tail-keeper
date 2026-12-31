@@ -55,9 +55,9 @@ object Notices {
     action(context, KeeperService.REST, "1시간 끄기"),
   )
 
-  fun gaveUp(context: Context) {
+  fun gaveUp(context: Context, status: Status) {
     val open = Tailscale.launchIntent(context)?.let { PendingIntent.getActivity(context, 3, it, PendingIntent.FLAG_IMMUTABLE) }
-    post(context, TROUBLE, "Tailscale이 켜지지 않습니다", "눌러서 로그인 상태를 확인하세요", open ?: openApp(context))
+    post(context, TROUBLE, "Tailscale이 켜지지 않습니다", Words.detail(status, emptyMap(), 0), open ?: openApp(context))
   }
 
   fun peerLost(context: Context, names: String) =

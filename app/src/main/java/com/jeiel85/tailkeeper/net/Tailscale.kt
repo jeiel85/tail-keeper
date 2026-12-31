@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
+import com.jeiel85.tailkeeper.core.Reach
 
 /** Tailscale 앱이 밖에 열어 둔 연결·해제 신호를 보낸다. */
 object Tailscale {
@@ -17,6 +18,14 @@ object Tailscale {
     context.packageManager.getApplicationInfo(PACKAGE, 0).enabled
   } catch (_: PackageManager.NameNotFoundException) {
     false
+  }
+
+  /** 브로드캐스트는 받는 쪽이 없어도 오류가 나지 않는다. 켜지지 않을 때 무엇이 문제인지는 이것으로 가린다. */
+  fun reach(context: Context): Reach {
+    if (!installed(context)) return Reach.NOT_INSTALLED
+    val packages = context.packageManager
+    val doors = packages.queryBroadcastReceivers(receiver(CONNECT), 0) + packages.queryIntentActivities(activity(CONNECT), 0)
+    return if (doors.any { it.activityInfo.exported }) Reach.OPEN else Reach.CLOSED
   }
 
   /**
@@ -32,16 +41,16 @@ object Tailscale {
 
   fun launchIntent(context: Context): Intent? = context.packageManager.getLaunchIntentForPackage(PACKAGE)
 
+  private fun receiver(action: String) = Intent(action).setClassName(PACKAGE, "$PACKAGE.IPNReceiver")
+
+  private fun activity(action: String) = Intent(action).setClassName(PACKAGE, "$PACKAGE.AutomationActivity")
+
   private fun send(context: Context, action: String) = context.sendBroadcast(
-    Intent(action).setClassName(PACKAGE, "$PACKAGE.IPNReceiver")
-      .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND),
+    receiver(action).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND),
   )
 
   private fun openSwitch(context: Context): Boolean = try {
-    context.startActivity(
-      Intent(CONNECT).setClassName(PACKAGE, "$PACKAGE.AutomationActivity")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-    )
+    context.startActivity(activity(CONNECT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     true
   } catch (e: ActivityNotFoundException) {
     Log.w("Tailscale", "이 버전에는 AutomationActivity가 없음", e)

@@ -11,15 +11,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -71,6 +74,10 @@ internal val Dark = Color(0xFF07080B)
 /** 끊겨 있던 시간의 꺼진 조명 */
 private val Off = Color(0xFF2B2C31)
 
+/** 글자 뒤만 어둡게 눌러 읽히게 한다. */
+private val Shade = Brush.verticalGradient(0f to Dark.copy(alpha = 0.84f), 0.17f to Dark.copy(alpha = 0.66f), 0.25f to Dark.copy(alpha = 0.26f), 0.38f to Color.Transparent, 0.60f to Color.Transparent, 0.78f to Dark.copy(alpha = 0.69f), 1f to Dark.copy(alpha = 0.93f))
+private val SideShade = Brush.horizontalGradient(0f to Dark.copy(alpha = 0.90f), 0.28f to Dark.copy(alpha = 0.76f), 0.44f to Dark.copy(alpha = 0.40f), 0.58f to Color.Transparent)
+
 internal enum class Pane { HOME, LOG, SETUP }
 
 @Composable
@@ -108,43 +115,50 @@ fun KeeperScreen(store: Store) {
 @Composable
 private fun Home(status: Status, peers: Map<String, String>, turns: List<Turn>, now: Long, unfinished: Int, open: (Pane) -> Unit) {
   val context = LocalContext.current
-  val shade = Brush.verticalGradient(0f to Dark.copy(alpha = 0.84f), 0.17f to Dark.copy(alpha = 0.66f), 0.25f to Dark.copy(alpha = 0.26f), 0.38f to Color.Transparent, 0.60f to Color.Transparent, 0.78f to Dark.copy(alpha = 0.69f), 1f to Dark.copy(alpha = 0.93f))
-  Column(Modifier.fillMaxSize().background(shade).safeDrawingPadding().padding(horizontal = 28.dp)) {
-    Spacer(Modifier.height(36.dp))
-    Text(
-      Words.title(status.face),
-      Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
-      style = TextStyle(Ink, 46.sp, FontWeight.Bold, letterSpacing = (-0.03).em, lineHeight = 52.sp),
-    )
-    Spacer(Modifier.height(6.dp))
-    Text(Words.detail(status, peers, now), style = TextStyle(Ink, 17.sp, FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 24.sp, shadow = Shadow(Dark, blurRadius = 24f)))
-    Spacer(Modifier.weight(1f))
-    Column(Modifier.widthIn(max = 560.dp)) {
-      if (unfinished > 0) {
-        Text(
-          "설정 ${unfinished}개 남음",
-          Modifier.clip(CircleShape).clickable(role = Role.Button) { open(Pane.SETUP) }.heightIn(min = 48.dp).padding(vertical = 12.dp),
-          style = TextStyle(Lamp, 16.sp, FontWeight.SemiBold),
-        )
-        Spacer(Modifier.height(8.dp))
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    // 가로 화면은 앞차가 오른쪽에 서므로 글과 단추를 왼쪽에 모은다. 셰이더(tunnel.agsl)의 wide와 같은 기준이다.
+    val wide = maxWidth > maxHeight
+    val low = maxHeight < 480.dp
+    val column = if (wide) Modifier.fillMaxHeight().width(maxOf(maxWidth * 0.46f, 400.dp)) else Modifier.fillMaxSize()
+    Box(Modifier.fillMaxSize().background(if (wide) SideShade else Shade))
+    Column(column.safeDrawingPadding().padding(horizontal = 28.dp)) {
+      Spacer(Modifier.height(if (low) 12.dp else 36.dp))
+      val title = if (low) 38.sp else 46.sp
+      Text(
+        Words.title(status.face),
+        Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+        style = TextStyle(Ink, title, FontWeight.Bold, letterSpacing = (-0.03).em, lineHeight = title * 1.13f),
+      )
+      Spacer(Modifier.height(6.dp))
+      Text(Words.detail(status, peers, now), style = TextStyle(Ink, 17.sp, FontWeight.Medium, fontFeatureSettings = "tnum", lineHeight = 24.sp, shadow = Shadow(Dark, blurRadius = 24f)))
+      Spacer(Modifier.weight(1f))
+      Column(Modifier.widthIn(max = 560.dp)) {
+        if (unfinished > 0) {
+          Text(
+            "설정 ${unfinished}개 남음",
+            Modifier.clip(CircleShape).clickable(role = Role.Button) { open(Pane.SETUP) }.heightIn(min = 48.dp).padding(vertical = 12.dp),
+            style = TextStyle(Lamp, 16.sp, FontWeight.SemiBold),
+          )
+          Spacer(Modifier.height(8.dp))
+        }
+        DayOfLamps(turns, now)
+        Spacer(Modifier.height(if (low) 14.dp else 28.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          val resting = status.face == null || status.face == Face.PAUSED
+          Text(
+            if (resting) "지금 켜기" else "1시간 끄기",
+            Modifier.clip(CircleShape).background(Ink).clickable(role = Role.Button) {
+              KeeperService.start(context, if (resting) KeeperService.RESUME else KeeperService.REST)
+            }.padding(horizontal = 26.dp, vertical = 15.dp),
+            style = TextStyle(Dark, 17.sp, FontWeight.Bold),
+          )
+          Spacer(Modifier.weight(1f))
+          TextButton("기록") { open(Pane.LOG) }
+          TextButton("설정") { open(Pane.SETUP) }
+        }
       }
-      DayOfLamps(turns, now)
-      Spacer(Modifier.height(28.dp))
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val resting = status.face == null || status.face == Face.PAUSED
-        Text(
-          if (resting) "지금 켜기" else "1시간 끄기",
-          Modifier.clip(CircleShape).background(Ink).clickable(role = Role.Button) {
-            KeeperService.start(context, if (resting) KeeperService.RESUME else KeeperService.REST)
-          }.padding(horizontal = 26.dp, vertical = 15.dp),
-          style = TextStyle(Dark, 17.sp, FontWeight.Bold),
-        )
-        Spacer(Modifier.weight(1f))
-        TextButton("기록") { open(Pane.LOG) }
-        TextButton("설정") { open(Pane.SETUP) }
-      }
+      Spacer(Modifier.height(if (low) 8.dp else 24.dp))
     }
-    Spacer(Modifier.height(24.dp))
   }
 }
 

@@ -72,6 +72,43 @@ class JudgeTest {
     assertTrue(v.move is Move.Connect)
   }
 
+  /** [every]마다 잠금을 풀거나 망이 바뀌는 채로 [total] 동안 꺼져 있게 둔다. 그동안 남긴 알림을 돌려준다. */
+  private fun offWhileDisturbed(every: Long, total: Long): List<Note> {
+    val end = now + total
+    var disturb = now + every
+    var v = see(Tunnel.OFF)
+    val notes = mutableListOf<Note>()
+    while (now < end) {
+      now = minOf(now + v.checkIn, disturb)
+      if (now == disturb) {
+        memo = Judge.freshStart(memo, now)
+        disturb += every
+      }
+      v = see(Tunnel.OFF)
+      v.note?.let(notes::add)
+    }
+    return notes
+  }
+
+  @Test fun `잠금을 자주 풀어도 켜지지 않으면 한 번 부른다`() {
+    assertEquals(listOf<Note>(Note.GaveUp), offWhileDisturbed(every = 40_000, total = 3_600_000))
+    assertEquals(Face.NEEDS_YOU, see(Tunnel.OFF).face)
+  }
+
+  @Test fun `망이 잇달아 바뀌어도 2분이 되기 전에는 부르지 않는다`() {
+    assertEquals(emptyList<Note>(), offWhileDisturbed(every = 5_000, total = 110_000))
+  }
+
+  @Test fun `다시 켜졌다가 또 꺼지면 처음부터 센다`() {
+    offWhileDisturbed(every = 40_000, total = 600_000)
+    now += 1_000
+    see(Tunnel.UP)
+    now += 60_000
+    val v = see(Tunnel.OFF)
+    assertEquals(Face.DOWN, v.face)
+    assertEquals(Face.RECOVERING, v.then(Tunnel.OFF).face)
+  }
+
   @Test fun `인터넷이 없으면 시도하지 않고 돌아오면 바로 켠다`() {
     see(Tunnel.OFF)
     now += 60_000
@@ -163,6 +200,27 @@ class JudgeTest {
       v = v.then(Tunnel.UP, Peer.SILENT)
       assertEquals(Move.Rest, v.move)
     }
+  }
+
+  @Test fun `상대가 꺼져 있으면 잠금을 자주 풀어도 두 번만 껐다 켜고 한 번만 알린다`() {
+    var restarts = 0
+    val notes = mutableListOf<Note>()
+    var unlock = now + 180_000
+    val end = now + 6 * 3_600_000L
+    var v = see(Tunnel.UP, Peer.SILENT)
+    while (now < end) {
+      now = minOf(now + v.checkIn, unlock)
+      if (now == unlock) {
+        memo = Judge.freshStart(memo, now)
+        unlock += 180_000
+      }
+      v = see(Tunnel.UP, Peer.SILENT)
+      if (v.move == Move.Restart) restarts++
+      v.note?.let(notes::add)
+    }
+    assertEquals(Judge.MAX_RESTARTS, restarts)
+    assertEquals(listOf<Note>(Note.PeerLost), notes)
+    assertEquals(Face.QUIET, v.face)
   }
 
   @Test fun `막 돌아온 터널은 핑을 기다리지 않고 바로 알린 뒤 곧 다시 본다`() {
