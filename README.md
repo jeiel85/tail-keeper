@@ -43,7 +43,7 @@
 ## 빌드
 
 ```powershell
-.\gradlew :app:testDebugUnitTest :app:assembleRelease
+.\gradlew :app:testGithubDebugUnitTest :app:assembleGithubRelease :app:bundlePlayRelease
 ```
 
 셰이더는 기기 없이 볼 수 있다.
@@ -52,8 +52,16 @@
 python tools\tunnel_preview.py 나올파일.png
 ```
 
-릴리스 서명은 `.keystore/release-signing.properties`가 있을 때만 한다. 이 폴더는 git에 올리지 않는다.
-파일이 없으면 서명하지 않은 APK가 나온다. 이 키는 직접 설치하는 APK용이며, Play에 낸다면 업로드 키를 따로 만든다.
+내보내는 곳마다 빌드와 키가 다르다. 기능은 같다.
+
+| 채널 | 결과 | 서명 정보 |
+|---|---|---|
+| GitHub | APK | `.keystore/release-signing.properties` |
+| Google Play | AAB | `.keystore/play-upload-signing.properties` |
+
+`.keystore`는 git에 올리지 않는다. 파일이 없으면 서명하지 않은 결과가 나온다.
+서명이 달라 GitHub 판과 Play 판은 서로 덮어 설치할 수 없다. 옮기려면 지우고 다시 설치한다.
+Play에 내는 순서와 신고 내용은 [docs/PLAY_RELEASE.md](docs/PLAY_RELEASE.md)에 있다.
 
 ## 한계
 

@@ -62,6 +62,9 @@ internal fun rememberSteps(store: Store): List<Step> {
 
 internal fun openVpnSettings(context: Context) = open(context, Intent(Settings.ACTION_VPN_SETTINGS))
 
+internal fun openPrivacy(context: Context) =
+  open(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://jeiel85.github.io/tail-keeper/privacy.html")))
+
 private fun open(context: Context, intent: Intent) = try {
   context.startActivity(intent)
 } catch (_: ActivityNotFoundException) {

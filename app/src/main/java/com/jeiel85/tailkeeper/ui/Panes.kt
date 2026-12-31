@@ -126,7 +126,12 @@ internal fun SetupPane(store: Store, status: Status, steps: List<Step>, back: ()
         Text("상시 사용 VPN 켜기", style = Body.copy(color = Lamp))
         Text("Tailscale 옆 톱니바퀴에서 켭니다. ‘VPN 없이 연결 차단’은 끈 채로 두세요. 켜 두면 Tailscale이 멈췄을 때 인터넷도 끊깁니다.", style = Small)
       }
-      Spacer(Modifier.height(40.dp))
+      Text(
+        "개인정보처리방침",
+        Modifier.padding(top = 20.dp).clickable(role = Role.Button) { openPrivacy(context) }.padding(vertical = 14.dp),
+        style = Small,
+      )
+      Spacer(Modifier.height(26.dp))
     }
   }
 }

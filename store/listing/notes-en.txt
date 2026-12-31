@@ -1,0 +1,2 @@
+First release.
+Turns Tailscale back on when it drops or stops responding, and keeps watching after a reboot.
