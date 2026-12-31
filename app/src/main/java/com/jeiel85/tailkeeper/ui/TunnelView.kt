@@ -144,7 +144,8 @@ fun TunnelView(face: Face?, flowing: Boolean, modifier: Modifier = Modifier) {
         else lead.animateTo(target.lead, tween(900))
       }
       launch {
-        if (face == Face.RECOVERING) {
+        // 되풀이하는 동안은 계속 다시 그리므로, 뜨거우면 켜진 채로 세워 둔다.
+        if (face == Face.RECOVERING && !hot) {
           wave.snapTo(0f)
           wave.animateTo(target.wave, infiniteRepeatable(tween(2_800, easing = Farther), RepeatMode.Restart))
         } else {

@@ -1,6 +1,7 @@
-<!-- 앞차의 뒷모습: 지붕과, 양 끝이 아래로 꺾인 후미등 -->
+<!-- 앞차의 뒷모습. 뒷유리와, 양 끝이 아래로 꺾인 후미등을 뚫어 냈다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M6,8.2L8,5.2Q8.5,4.5 9.3,4.5H14.7Q15.5,4.5 16,5.2L18,8.2" android:strokeWidth="1.6" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M3.2,16.6V12.4H20.8V16.6" android:strokeWidth="2.4" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M8,19.5H16" android:strokeWidth="1.6" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M8.6,4.3H15.4Q16.3,4.3 16.7,5.1L18.9,9.3Q21.5,10 21.5,12.6V17.7Q21.5,18.5 20.7,18.5H19V19.4Q19,20 18.4,20H17.1Q16.5,20 16.5,19.4V18.5H7.5V19.4Q7.5,20 6.9,20H5.6Q5,20 5,19.4V18.5H3.3Q2.5,18.5 2.5,17.7V12.6Q2.5,10 5.1,9.3L7.3,5.1Q7.7,4.3 8.6,4.3Z M9,6.2H15L16.5,9H7.5Z M5.6,11.45H18.4A0.85,0.85 0 0 1 19.25,12.3V14.6A0.85,0.85 0 0 1 17.55,14.6V13.15H6.45V14.6A0.85,0.85 0 0 1 4.75,14.6V12.3A0.85,0.85 0 0 1 5.6,11.45Z" />
 </vector>

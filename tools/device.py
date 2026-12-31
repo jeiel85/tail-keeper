@@ -114,7 +114,8 @@ def set_up():
     adb("install", "-r", str(APKS / "app.apk"))
     sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS; appops set {APP} SYSTEM_ALERT_WINDOW allow; "
        f"appops set {TS} ACTIVATE_VPN allow; dumpsys deviceidle whitelist +{APP}; dumpsys deviceidle whitelist +{TS}; "
-       "svc power stayon true; wm size 720x1560; wm density 300; input keyevent 82")
+       # 에뮬레이터의 다른 앱이 멈췄다는 창이 화면을 가리지 않게 한다. 이 앱이 멈춘 것은 끝에서 로그로 본다.
+       "settings put global hide_error_dialogs 1; svc power stayon true; wm size 720x1560; wm density 300; input keyevent 82")
     turn(sideways=False)
 
 
@@ -145,7 +146,6 @@ def revive():
     tile = f"{APP}/.service.KeeperTile"
     sh(f"cmd statusbar add-tile {tile}; cmd statusbar expand-settings")
     time.sleep(4)
-    shot("3-tile")
     sh(f"cmd statusbar click-tile {tile}")
     wait("쉬는 중", 20)
     time.sleep(3)
@@ -171,7 +171,7 @@ def revive():
     tailscale("CONNECT")
     wait("다른 VPN 사용 중", 20)
     time.sleep(6)
-    shot("4-other-vpn")
+    shot("3-other-vpn")
     mode()
     tailscale("DISCONNECT")
     wait("연결됨", 40)
@@ -180,7 +180,7 @@ def revive():
     sh("svc wifi disable; svc data disable")
     wait("인터넷 없음", 40)
     time.sleep(6)
-    shot("5-offline")
+    shot("4-offline")
     sh("svc wifi enable; svc data enable")
     wait("연결됨", 60)
 
@@ -195,7 +195,7 @@ def quiet():
     wait("다시 켜는 중", 120)
     wait("응답 없음", 60)
     time.sleep(6)
-    shot("6-quiet")
+    shot("5-quiet")
     mode()
     wait("연결됨", 60, "100.101.102.1 응답")
 
@@ -204,7 +204,7 @@ def quiet():
     sh("logcat -c")
     open_app()
     time.sleep(6)
-    shot("7-broken-art")
+    shot("6-broken-art")
     if "장면을 그리지 않음" not in sh("logcat -d -s TunnelView"):
         raise SystemExit("그림이 깨지지 않았다. 시험이 잘못됐다")
     if "지난 24시간" not in screen():
@@ -217,10 +217,10 @@ def stuck():
     tap("닫기")
     wait("끊김", 20)
     time.sleep(4)
-    shot("8-down")
+    shot("7-down")
     wait("켜지지 않음", 180, "로그인을 확인하세요")
     time.sleep(3)
-    shot("9-needs-you")
+    shot("8-needs-you")
 
     say("입구가 없어진 Tailscale")
     adb("root")
@@ -229,7 +229,7 @@ def stuck():
     reopen()
     wait("켜지지 않음", 20, "이 앱이 켤 수 없습니다")
     time.sleep(3)
-    shot("10-closed")
+    shot("9-closed")
     adb("uninstall", TS)
     reopen()
     wait("켜지지 않음", 20, "없거나 사용 중지")
@@ -240,4 +240,6 @@ set_up()
 crash = adb("logcat", "-d", "-b", "crash")
 if APP in crash:
     raise SystemExit(crash)
+if f"ANR in {APP}" in adb("logcat", "-d"):
+    raise SystemExit("앱이 멈춘 적이 있다(ANR)")
 say("모두 통과")
