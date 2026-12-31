@@ -102,7 +102,8 @@ def reopen():
     sh("input keyevent KEYCODE_HOME")
     for _ in range(60):
         # 화면이 느리면 홈을 누른 뒤에도 한참 앞에 남아 있다. 그때 다시 열면 연 것이 아니다.
-        if re.search(r"MainActivity[\s\S]*?stopped=true", sh(f"dumpsys activity activities {APP}")):
+        seen = re.search(rf"Hist[^\n]*{APP}/[\s\S]*?\bstate=(\w+)", sh("dumpsys activity activities"))
+        if seen and seen.group(1) == "STOPPED":
             return open_app()
         time.sleep(0.5)
     fail("홈을 눌러도 앱이 뒤로 가지 않음")
